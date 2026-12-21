@@ -1,5 +1,7 @@
 #![allow(non_snake_case)]
 
+mod metamap;
+
 use std::ffi::c_void;
 use std::sync::OnceLock;
 
@@ -28,14 +30,38 @@ fn orig_dir() -> Vec<u8> {
     buf
 }
 
+fn marker_value() -> Option<String> {
+    let mut dir = orig_dir();
+    dir.extend_from_slice(b"KronusCoop\\campaign_module.txt");
+    let path = String::from_utf8_lossy(&dir).into_owned();
+    std::fs::read_to_string(path).ok()
+}
+
+fn target_module_name() -> &'static [u8] {
+    let raw = marker_value().or_else(|| std::env::var("KRONUSCOOP_MODULE").ok());
+    if let Some(s) = raw {
+        let t = s.trim().to_ascii_lowercase();
+        if t == "dc" || t == "dxp2" || t == "dxp2mod" || t == "kronus" {
+            return b"DXP2Mod";
+        }
+        if t == "ss" || t == "dxp3" || t == "dxp3mod" || t == "soulstorm" {
+            return b"DXP3Mod";
+        }
+    }
+    b"DXP3Mod"
+}
+
 fn orig_module() -> usize {
     *ORIG_MODULE.get_or_init(|| unsafe {
+        let name = target_module_name();
         let mut path = orig_dir();
-        path.extend_from_slice(b"DXP2Mod.dll\0");
+        path.extend_from_slice(name);
+        path.extend_from_slice(b".dll\0");
         let mut handle = LoadLibraryA(path.as_ptr());
         if handle.is_null() {
             let mut path = orig_dir();
-            path.extend_from_slice(b"DXP2Mod_orig.dll\0");
+            path.extend_from_slice(name);
+            path.extend_from_slice(b"_orig.dll\0");
             handle = LoadLibraryA(path.as_ptr());
         }
         handle as usize
@@ -50,6 +76,9 @@ unsafe fn orig_fn(name: &[u8]) -> usize {
     GetProcAddress(module, name.as_ptr()) as usize
 }
 
+#[export_name = "?MemManagerOverloads@@3HA"]
+pub static MemManagerOverloads: u32 = 0;
+
 #[no_mangle]
 pub extern "C" fn GetDllVersion() -> u32 {
     VERSION
@@ -57,6 +86,7 @@ pub extern "C" fn GetDllVersion() -> u32 {
 
 #[no_mangle]
 pub extern "C" fn GetDllInterface() -> usize {
+    metamap::ensure_init();
     unsafe {
         let f = orig_fn(b"GetDllInterface\0");
         if f != 0 {

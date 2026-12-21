@@ -1,0 +1,15 @@
+[global]
+UIName = Kronus Co-op Campaign (Dark Crusade)
+Description = Standalone co-op campaign for Dawn of War Definitive Edition - Dark Crusade
+DllName = KronusCoopMod
+ModFolder = KronusCoop
+ModVersion = 0.1
+Playable = 1
+RuntimeMode = 2
+DataFolder.1 = %LOCALE%\Data
+DataFolder.2 = Data
+ArchiveFile.1 = %LOCALE%\DoWDELocale
+ArchiveFile.2 = DoWDE
+RequiredMod.1 = DXP2
+RequiredMod.2 = WXP
+RequiredMod.3 = W40k

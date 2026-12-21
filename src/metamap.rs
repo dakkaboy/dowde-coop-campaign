@@ -1,0 +1,912 @@
+#![allow(non_snake_case)]
+
+use std::ffi::c_void;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::{Mutex, OnceLock};
+
+type HModule = *mut c_void;
+
+#[link(name = "kernel32")]
+extern "system" {
+    fn LoadLibraryA(name: *const u8) -> HModule;
+    fn GetProcAddress(module: HModule, name: *const u8) -> *mut c_void;
+    fn GetModuleHandleA(name: *const u8) -> HModule;
+    fn GetModuleHandleExA(flags: u32, name: *const u8, out: *mut HModule) -> i32;
+    fn GetModuleFileNameA(module: HModule, name: *mut u8, size: u32) -> u32;
+    fn VirtualAlloc(addr: *mut c_void, size: usize, alloc_type: u32, protect: u32) -> *mut c_void;
+    fn VirtualProtect(addr: *mut c_void, size: usize, protect: u32, old: *mut u32) -> i32;
+    fn FlushInstructionCache(process: *mut c_void, addr: *const c_void, size: usize) -> i32;
+    fn GetCurrentProcess() -> *mut c_void;
+}
+
+const W40K_MAPVIEW_UPDATE: usize = 0xC93820;
+const W40K_LOAD_METAMAP: usize = 0x115EDF0;
+
+const DXP2_GET_HOLDER: usize = 0x116B10;
+const DXP2_SAVE_STATE: usize = 0x1170A0;
+const DXP3_GET_HOLDER: usize = 0x12AAD0;
+const DXP3_SAVE_STATE: usize = 0x12B1F0;
+
+const CAPTURE_NAME: &str = "kronus_coop_capture.cmp";
+const MIRROR_NAME: &str = "coop_mirror.cmp";
+const MIRROR_VPATH: &[u8] = b"Player:Singleplayer/SaveGames/coop_mirror.cmp\0";
+const CAPTURE_VPATH: &[u8] = b"Player:Singleplayer/SaveGames/kronus_coop_capture.cmp\0";
+
+const STUB_SIZE: usize = 0x200;
+const PAGE_EXECUTE_READWRITE: u32 = 0x40;
+
+#[repr(align(16))]
+struct A16<T>(T);
+
+static PENDING_APPLY: Mutex<Option<Vec<u8>>> = Mutex::new(None);
+static HOOK_INSTALLED: AtomicBool = AtomicBool::new(false);
+static IN_HOOK: AtomicBool = AtomicBool::new(false);
+static POLL_TICK: AtomicU32 = AtomicU32::new(0);
+static INIT_DONE: OnceLock<bool> = OnceLock::new();
+
+const ROLE_OFF: u32 = 0;
+const ROLE_HOST: u32 = 1;
+const ROLE_CLIENT: u32 = 2;
+
+static SYNC_ROLE: AtomicU32 = AtomicU32::new(ROLE_OFF);
+static HOST_SEQ: AtomicU32 = AtomicU32::new(0);
+static CLIENT_SEQ: AtomicU32 = AtomicU32::new(0);
+static HOST_STABLE: AtomicU32 = AtomicU32::new(0);
+static HOST_HASH: Mutex<u32> = Mutex::new(0);
+static HOST_PUBLISHED: Mutex<Vec<u8>> = Mutex::new(Vec::new());
+static CLIENT_LAST: Mutex<Vec<u8>> = Mutex::new(Vec::new());
+static CLIENT_APPLIED_HASH: Mutex<Vec<u8>> = Mutex::new(Vec::new());
+static CLIENT_LAST_HASH: Mutex<Vec<u8>> = Mutex::new(Vec::new());
+static HOST_LAST_BYTES: Mutex<Option<Vec<u8>>> = Mutex::new(None);
+
+
+fn wide(s: &str) -> Vec<u16> {
+    s.encode_utf16().chain(std::iter::once(0)).collect()
+}
+
+fn game_dir() -> PathBuf {
+    let mut buf = vec![0u8; 1024];
+    let n = unsafe { GetModuleFileNameA(std::ptr::null_mut(), buf.as_mut_ptr(), buf.len() as u32) } as usize;
+    buf.truncate(n);
+    let s = String::from_utf8_lossy(&buf).to_string();
+    match s.rfind(|c| c == '\\' || c == '/') {
+        Some(p) => PathBuf::from(&s[..p]),
+        None => PathBuf::from("."),
+    }
+}
+
+fn log_line(msg: &str) {
+    use std::io::Write;
+    let dir = game_dir().join("KronusCoop");
+    let _ = std::fs::create_dir_all(&dir);
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(dir.join("metamap.log")) {
+        let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
+        let _ = writeln!(f, "{} pid={} {}", t, std::process::id(), msg);
+    }
+}
+
+fn now_ms() -> u128 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0)
+}
+
+fn fnv64(bytes: &[u8]) -> u64 {
+    let mut h: u64 = 0xcbf29ce484222325;
+    for &b in bytes {
+        h ^= b as u64;
+        h = h.wrapping_mul(0x100000001b3);
+    }
+    h
+}
+
+fn hex_u64(v: u64) -> String {
+    format!("{:016x}", v)
+}
+
+fn sync_dir() -> PathBuf {
+    game_dir().join("KronusCoop").join("sync")
+}
+
+fn atomic_write(path: &Path, bytes: &[u8]) -> bool {
+    let tmp = path.with_extension("tmp");
+    if std::fs::write(&tmp, bytes).is_err() {
+        return false;
+    }
+    std::fs::rename(&tmp, path).is_ok()
+}
+
+unsafe fn read_u64(p: usize) -> usize {
+    if p == 0 {
+        0
+    } else {
+        *(p as *const usize)
+    }
+}
+
+unsafe fn hash_vec32(h: &mut u64, state: usize, off: usize, hash_content: bool) {
+    let begin = read_u64(state + off);
+    let end = read_u64(state + off + 8);
+    if begin != 0 && end > begin {
+        let n = ((end - begin) / 4).min(128) as usize;
+        let nb = (n as u64).to_le_bytes();
+        for &b in nb.iter() {
+            *h ^= b as u64;
+            *h = h.wrapping_mul(0x100000001b3);
+        }
+        if hash_content {
+            let slice = std::slice::from_raw_parts(begin as *const u8, n * 4);
+            for &b in slice {
+                *h ^= b as u64;
+                *h = h.wrapping_mul(0x100000001b3);
+            }
+        }
+    }
+}
+
+unsafe fn state_hash(state: usize) -> u64 {
+    fn fnv_feed(h: &mut u64, bytes: &[u8]) {
+        for &b in bytes {
+            *h ^= b as u64;
+            *h = h.wrapping_mul(0x100000001b3);
+        }
+    }
+    let mut h: u64 = 0xcbf29ce484222325;
+    fnv_feed(&mut h, std::slice::from_raw_parts((state + 0xc) as *const u8, 12));
+    fnv_feed(&mut h, std::slice::from_raw_parts((state + 0x40) as *const u8, 16));
+    let infl = read_u64(state + 0x60);
+    if infl != 0 {
+        fnv_feed(&mut h, std::slice::from_raw_parts(infl as *const u8, 32));
+    }
+    hash_vec32(&mut h, state, 0x138, true);
+    hash_vec32(&mut h, state, 0x150, true);
+    for off in [0x178usize, 0x190, 0x1b0, 0x1d0, 0x250, 0x270] {
+        hash_vec32(&mut h, state, off, false);
+    }
+    let begin = read_u64(state + 0x108);
+    let end = read_u64(state + 0x110);
+    if begin != 0 && end > begin {
+        let n = ((end - begin) / 8).min(128) as usize;
+        fnv_feed(&mut h, &(n as u32).to_le_bytes());
+        for i in 0..n {
+            let rec = read_u64(begin + i * 8);
+            if rec == 0 {
+                continue;
+            }
+            fnv_feed(&mut h, std::slice::from_raw_parts(rec as *const u8, 8));
+            for off in [8usize, 0x20, 0x38, 0x50] {
+                let vb = read_u64(rec + off);
+                let ve = read_u64(rec + off + 8);
+                let sz = if ve > vb { ve - vb } else { 0 };
+                fnv_feed(&mut h, &(sz as u32).to_le_bytes());
+            }
+        }
+    }
+    let cmd = read_u64(state + 0xa8);
+    if cmd != 0 {
+        fnv_feed(&mut h, std::slice::from_raw_parts(cmd as *const u8, 32));
+    }
+    h
+}
+
+fn host_tick() {
+    let backend = match campaign_backend() {
+        Some(b) => b,
+        None => {
+            if let Ok(mut h) = HOST_HASH.lock() {
+                *h = 0;
+            }
+            HOST_STABLE.store(0, Ordering::Relaxed);
+            return;
+        }
+    };
+    let state = unsafe { *(backend.2 as *const usize).add(1) };
+    let h64 = unsafe { state_hash(state) };
+    let h32 = (h64 ^ (h64 >> 32)) as u32;
+    let prev = match HOST_HASH.lock() {
+        Ok(mut g) => {
+            let p = *g;
+            if p != h32 {
+                *g = h32;
+                HOST_STABLE.store(0, Ordering::Relaxed);
+            } else {
+                HOST_STABLE.fetch_add(1, Ordering::Relaxed);
+            }
+            p
+        }
+        Err(_) => return,
+    };
+    let _ = prev;
+    let stable = HOST_STABLE.load(Ordering::Relaxed);
+    if stable < 2 {
+        return;
+    }
+    let mut published = match HOST_PUBLISHED.lock() {
+        Ok(g) => g.clone(),
+        Err(_) => return,
+    };
+    if published.len() == 4 && published.iter().all(|&b| b == 0) {
+        published.clear();
+    }
+    if !published.is_empty() && published == h32.to_le_bytes() {
+        return;
+    }
+    let bytes = match metamap_capture() {
+        Some(b) if b.len() > 16 => b,
+        _ => return,
+    };
+    let dir = sync_dir();
+    let _ = std::fs::create_dir_all(&dir);
+    let snap = dir.join("host_snapshot.cmp");
+    if !atomic_write(&snap, &bytes) {
+        log_line("host: snapshot write failed");
+        return;
+    }
+    let seq = HOST_SEQ.fetch_add(1, Ordering::SeqCst) + 1;
+    let turn = unsafe { *(state as *const u32).add(0xc / 4) };
+    let filehash = fnv64(&bytes);
+    let meta = format!(
+        "seq={}\nturn={}\npublished_hash={}\nstate_hash={}\nfile_hash={}\nsize={}\ntime_ms={}\n",
+        seq, turn, hex_u64(h64), h32, hex_u64(filehash), bytes.len(), now_ms()
+    );
+    let _ = atomic_write(&dir.join("host_snapshot.meta"), meta.as_bytes());
+    if let Ok(mut g) = HOST_PUBLISHED.lock() {
+        *g = h32.to_le_bytes().to_vec();
+    }
+    if let Ok(mut g) = HOST_LAST_BYTES.lock() {
+        *g = Some(bytes.clone());
+    }
+    log_line(&format!("host: published seq={} turn={} state_hash={} file_hash={} size={}", seq, turn, hex_u64(h64), hex_u64(filehash), bytes.len()));
+}
+
+fn client_tick() {
+    let path = sync_dir().join("incoming.cmp");
+    let md = match std::fs::metadata(&path) {
+        Ok(m) => m,
+        Err(_) => return,
+    };
+    let len = md.len();
+    if len < 16 {
+        return;
+    }
+    let mtime = md.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_nanos()).unwrap_or(0);
+    let key = format!("{}:{}", len, mtime);
+    {
+        if let Ok(mut g) = CLIENT_LAST.lock() {
+            if g.as_slice() == key.as_bytes() {
+                return;
+            }
+            *g = key.into_bytes();
+        }
+    }
+    let bytes = match std::fs::read(&path) {
+        Ok(b) => b,
+        Err(e) => {
+            log_line(&format!("client: read incoming failed {}", e));
+            return;
+        }
+    };
+    if bytes.len() < 16 || &bytes[..12] != b"Relic Chunky" {
+        log_line(&format!("client: incoming invalid ({} bytes)", bytes.len()));
+        return;
+    }
+    let fh = fnv64(&bytes);
+    if let Ok(g) = CLIENT_APPLIED_HASH.lock() {
+        if g.as_slice() == fh.to_le_bytes() {
+            return;
+        }
+    }
+    let ok = metamap_apply_now(&bytes);
+    let seq = CLIENT_SEQ.fetch_add(1, Ordering::SeqCst) + 1;
+    if ok {
+        if let Ok(mut g) = CLIENT_APPLIED_HASH.lock() {
+            *g = fh.to_le_bytes().to_vec();
+        }
+    }
+    let dir = sync_dir();
+    let _ = std::fs::create_dir_all(&dir);
+    let meta = format!("seq={}\nfile_hash={}\nsize={}\nok={}\ntime_ms={}\n", seq, hex_u64(fh), bytes.len(), ok as u8, now_ms());
+    let _ = atomic_write(&dir.join("client_applied.meta"), meta.as_bytes());
+    log_line(&format!("client: applied seq={} file_hash={} size={} ok={}", seq, hex_u64(fh), bytes.len(), ok));
+}
+
+pub fn metamap_log(msg: &str) {
+    log_line(msg);
+}
+
+unsafe fn module_base(name: &[u8]) -> usize {
+    GetModuleHandleA(name.as_ptr()) as usize
+}
+
+fn w40k_base() -> usize {
+    unsafe { GetModuleHandleA(std::ptr::null()) as usize }
+}
+
+struct FsApi {
+    open_stream: usize,
+    adapter_ctor: usize,
+    chunky_ctor: usize,
+    chunky_dtor: usize,
+    write_folder: usize,
+    write_data: usize,
+    pop_chunk: usize,
+    get_adapter: usize,
+    write_string_w: usize,
+}
+
+fn fs_api() -> Option<&'static FsApi> {
+    static API: OnceLock<Option<FsApi>> = OnceLock::new();
+    API.get_or_init(|| unsafe {
+        let m = LoadLibraryA(b"Filesystem.dll\0".as_ptr());
+        if m.is_null() {
+            return None;
+        }
+        let g = |n: &[u8]| GetProcAddress(m, n.as_ptr()) as usize;
+        let api = FsApi {
+            open_stream: g(b"?OpenStream@FilePath@@SA?AVByteStreamProxy@@PEBDW4StreamMode@@@Z\0"),
+            adapter_ctor: g(b"??0ByteStreamAdapter@@QEAA@PEAVByteStream@@PEAVByteStreamConverter@@@Z\0"),
+            chunky_ctor: g(b"??0Chunky@@QEAA@AEAVByteStreamAdapter@@@Z\0"),
+            chunky_dtor: g(b"??1Chunky@@QEAA@XZ\0"),
+            write_folder: g(b"?WriteFolderChunk@Chunky@@QEAAXKKPEBD@Z\0"),
+            write_data: g(b"?WriteDataChunk@Chunky@@QEAAXKKPEBD@Z\0"),
+            pop_chunk: g(b"?PopChunk@Chunky@@QEAAXXZ\0"),
+            get_adapter: g(b"?GetAdapter@Chunky@@QEAAAEAVByteStreamAdapter@@XZ\0"),
+            write_string_w: g(b"?WriteString@ByteStreamAdapter@@QEAAXPEB_W@Z\0"),
+        };
+        if api.open_stream == 0
+            || api.adapter_ctor == 0
+            || api.chunky_ctor == 0
+            || api.chunky_dtor == 0
+            || api.write_folder == 0
+            || api.write_data == 0
+            || api.pop_chunk == 0
+            || api.get_adapter == 0
+            || api.write_string_w == 0
+        {
+            return None;
+        }
+        Some(api)
+    })
+    .as_ref()
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Backend {
+    Dxp2,
+    Dxp3,
+}
+
+fn campaign_backend() -> Option<(Backend, usize, usize)> {
+    unsafe {
+        for (name, kind, get_holder_rva) in [
+            (&b"DXP2Mod.dll\0"[..], Backend::Dxp2, DXP2_GET_HOLDER),
+            (&b"DXP3Mod.dll\0"[..], Backend::Dxp3, DXP3_GET_HOLDER),
+        ] {
+            let base = module_base(name);
+            if base == 0 {
+                continue;
+            }
+            let get: extern "system" fn() -> usize = std::mem::transmute(base + get_holder_rva);
+            let holder = get();
+            if holder == 0 {
+                continue;
+            }
+            let state = *(holder as *const usize).add(1);
+            if state != 0 {
+                return Some((kind, base, holder));
+            }
+        }
+    }
+    None
+}
+
+fn profiles_root() -> Option<PathBuf> {
+    let appdata = std::env::var("APPDATA").ok()?;
+    Some(Path::new(&appdata).join("Relic Entertainment").join("Dawn of War").join("Profiles"))
+}
+
+fn active_profile_name() -> Option<String> {
+    let appdata = std::env::var("APPDATA").ok()?;
+    let ini = Path::new(&appdata).join("Relic Entertainment").join("Dawn of War").join("Local.ini");
+    let txt = std::fs::read_to_string(ini).ok()?;
+    for line in txt.lines() {
+        let l = line.trim();
+        if let Some(rest) = l.strip_prefix("playerprofile") {
+            let rest = rest.trim_start();
+            if let Some(v) = rest.strip_prefix('=') {
+                let v = v.trim();
+                if !v.is_empty() {
+                    return Some(v.to_string());
+                }
+            }
+        }
+    }
+    None
+}
+
+fn find_file_recursive(dir: &Path, name: &str, depth: usize) -> Option<PathBuf> {
+    if depth > 6 {
+        return None;
+    }
+    let rd = std::fs::read_dir(dir).ok()?;
+    let mut subdirs = Vec::new();
+    for e in rd.flatten() {
+        let p = e.path();
+        if p.is_dir() {
+            subdirs.push(p);
+        } else if p.file_name().and_then(|s| s.to_str()) == Some(name) {
+            return Some(p);
+        }
+    }
+    for d in subdirs {
+        if let Some(f) = find_file_recursive(&d, name, depth + 1) {
+            return Some(f);
+        }
+    }
+    None
+}
+
+fn find_capture_file() -> Option<PathBuf> {
+    let root = profiles_root()?;
+    find_file_recursive(&root, CAPTURE_NAME, 0)
+}
+
+fn resolve_saves_dir(backend: Backend) -> PathBuf {
+    let root = match profiles_root() {
+        Some(r) => r,
+        None => return game_dir().join("KronusCoop").join("savegames"),
+    };
+    let profile = active_profile_name().unwrap_or_else(|| "Profile1".to_string());
+    let pdir = root.join(&profile);
+    let preferred = match backend {
+        Backend::Dxp2 => ["DXP2", "DXP3", "KronusCoop", "DoWDE", "WXP"],
+        Backend::Dxp3 => ["DXP3", "DXP2", "KronusCoop", "DoWDE", "WXP"],
+    };
+    for name in preferred {
+        let d = pdir.join(name).join("Singleplayer").join("SaveGames");
+        if d.is_dir() {
+            return d;
+        }
+    }
+    if let Ok(rd) = std::fs::read_dir(&pdir) {
+        for e in rd.flatten() {
+            let d = e.path().join("Singleplayer").join("SaveGames");
+            if d.is_dir() {
+                return d;
+            }
+        }
+    }
+    pdir.join("DXP2").join("Singleplayer").join("SaveGames")
+}
+
+pub fn metamap_capture() -> Option<Vec<u8>> {
+    let (kind, _base, holder) = match campaign_backend() {
+        Some(v) => v,
+        None => {
+            log_line("capture: no active campaign backend");
+            return None;
+        }
+    };
+    let fs = match fs_api() {
+        Some(f) => f,
+        None => {
+            log_line("capture: no filesystem api");
+            return None;
+        }
+    };
+    if let Some(old) = find_capture_file() {
+        let _ = std::fs::remove_file(old);
+    }
+    unsafe {
+        let open_stream: extern "system" fn(*mut c_void, *const u8, u32) -> *mut c_void = std::mem::transmute(fs.open_stream);
+        let adapter_ctor: extern "system" fn(*mut c_void, usize, usize) = std::mem::transmute(fs.adapter_ctor);
+        let chunky_ctor: extern "system" fn(*mut c_void, *mut c_void) = std::mem::transmute(fs.chunky_ctor);
+        let chunky_dtor: extern "system" fn(*mut c_void) = std::mem::transmute(fs.chunky_dtor);
+        let write_folder: extern "system" fn(*mut c_void, u32, u32, *const u8) = std::mem::transmute(fs.write_folder);
+        let write_data: extern "system" fn(*mut c_void, u32, u32, *const u8) = std::mem::transmute(fs.write_data);
+        let pop_chunk: extern "system" fn(*mut c_void) = std::mem::transmute(fs.pop_chunk);
+        let get_adapter: extern "system" fn(*mut c_void) -> *mut c_void = std::mem::transmute(fs.get_adapter);
+        let write_string_w: extern "system" fn(*mut c_void, *const u16) = std::mem::transmute(fs.write_string_w);
+        let save_rva = match kind {
+            Backend::Dxp2 => DXP2_SAVE_STATE,
+            Backend::Dxp3 => DXP3_SAVE_STATE,
+        };
+        let save_state: extern "system" fn(usize, *mut c_void) = std::mem::transmute(_base + save_rva);
+
+        let mut proxy = A16([0u8; 32]);
+        let mut adapter = A16([0u8; 64]);
+        let mut chunky = A16([0u8; 0x400]);
+
+        open_stream(proxy.0.as_mut_ptr() as *mut c_void, CAPTURE_VPATH.as_ptr(), 2);
+        let stream = *(proxy.0.as_ptr() as *const usize);
+        if stream == 0 {
+            log_line("capture: open stream failed");
+            return None;
+        }
+        adapter_ctor(adapter.0.as_mut_ptr() as *mut c_void, stream, 0);
+        chunky_ctor(chunky.0.as_mut_ptr() as *mut c_void, adapter.0.as_mut_ptr() as *mut c_void);
+        write_folder(chunky.0.as_mut_ptr() as *mut c_void, 0x53474d4d, 0x7d0, b"Meta Map Save Game\0".as_ptr());
+        write_data(chunky.0.as_mut_ptr() as *mut c_void, 0x53474649, 0x7d0, std::ptr::null());
+        let ad = get_adapter(chunky.0.as_mut_ptr() as *mut c_void);
+        let wname = wide("coop");
+        write_string_w(ad, wname.as_ptr());
+        pop_chunk(chunky.0.as_mut_ptr() as *mut c_void);
+        save_state(holder, chunky.0.as_mut_ptr() as *mut c_void);
+        pop_chunk(chunky.0.as_mut_ptr() as *mut c_void);
+        chunky_dtor(chunky.0.as_mut_ptr() as *mut c_void);
+        let vt = *(stream as *const usize);
+        if vt != 0 {
+            let release: extern "system" fn(usize, u32) = std::mem::transmute(*(vt as *const usize));
+            release(stream, 1);
+        }
+    }
+    let path = match find_capture_file() {
+        Some(p) => p,
+        None => {
+            log_line("capture: output file not found");
+            return None;
+        }
+    };
+    let data = std::fs::read(&path).ok();
+    let _ = std::fs::remove_file(&path);
+    match &data {
+        Some(d) => log_line(&format!("capture: ok {} bytes via {} ({})", d.len(), path.display(), match kind { Backend::Dxp2 => "DXP2Mod", Backend::Dxp3 => "DXP3Mod" })),
+        None => log_line("capture: read failed"),
+    }
+    data
+}
+
+pub fn metamap_apply_now(bytes: &[u8]) -> bool {
+    let (kind, _, _) = match campaign_backend() {
+        Some(v) => v,
+        None => {
+            log_line("apply: no active campaign backend");
+            return false;
+        }
+    };
+    let dir = resolve_saves_dir(kind);
+    if std::fs::create_dir_all(&dir).is_err() {
+        log_line(&format!("apply: mkdir failed {}", dir.display()));
+        return false;
+    }
+    let file = dir.join(MIRROR_NAME);
+    if std::fs::write(&file, bytes).is_err() {
+        log_line(&format!("apply: write failed {}", file.display()));
+        return false;
+    }
+    let base = w40k_base();
+    if base == 0 {
+        log_line("apply: no w40k base");
+        return false;
+    }
+    let load: extern "system" fn(usize, *const u8, u8, *mut c_void) -> u8 = unsafe { std::mem::transmute(base + W40K_LOAD_METAMAP) };
+    let mut out = A16([0u8; 32]);
+    let r = load(0, MIRROR_VPATH.as_ptr(), 1, out.0.as_mut_ptr() as *mut c_void);
+    log_line(&format!("apply: wrote {} bytes to {} -> loadMetamap={} state={:?}", bytes.len(), file.display(), r, campaign_backend().map(|(k, _, h)| (k == Backend::Dxp2, h))));
+    r != 0
+}
+
+pub fn metamap_apply(bytes: &[u8]) {
+    if let Ok(mut g) = PENDING_APPLY.lock() {
+        *g = Some(bytes.to_vec());
+    }
+}
+
+pub fn metamap_pending_apply() -> bool {
+    PENDING_APPLY.lock().map(|g| g.is_some()).unwrap_or(false)
+}
+
+fn apply_pending() {
+    let bytes = match PENDING_APPLY.lock() {
+        Ok(mut g) => g.take(),
+        Err(_) => None,
+    };
+    if let Some(b) = bytes {
+        let ok = metamap_apply_now(&b);
+        log_line(&format!("apply_pending: {}", ok));
+    }
+}
+
+fn poll_command() {
+    let dir = game_dir().join("KronusCoop");
+    let cmd = dir.join("metamap_cmd.txt");
+    let txt = match std::fs::read_to_string(&cmd) {
+        Ok(t) => t,
+        Err(_) => return,
+    };
+    let _ = std::fs::remove_file(&cmd);
+    let line = txt.lines().next().unwrap_or("").trim().to_string();
+    log_line(&format!("cmd: {}", line));
+    let mut it = line.split_whitespace();
+    match (it.next(), it.next()) {
+        (Some("capture"), Some(path)) => match metamap_capture() {
+            Some(b) => {
+                let p = PathBuf::from(path);
+                match std::fs::write(&p, &b) {
+                    Ok(_) => log_line(&format!("cmd capture: wrote {} bytes to {}", b.len(), p.display())),
+                    Err(e) => log_line(&format!("cmd capture: write error {}", e)),
+                }
+            }
+            None => log_line("cmd capture: failed"),
+        },
+        (Some("apply"), Some(path)) => match std::fs::read(path) {
+            Ok(b) => {
+                let ok = metamap_apply_now(&b);
+                log_line(&format!("cmd apply: {} bytes -> {}", b.len(), ok));
+            }
+            Err(e) => log_line(&format!("cmd apply: read error {}", e)),
+        },
+        _ => log_line("cmd: unknown"),
+    }
+}
+
+extern "C" fn hook_body() {
+    if IN_HOOK.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    apply_pending();
+    let n = POLL_TICK.fetch_add(1, Ordering::Relaxed);
+    if n % 12 == 0 {
+        poll_command();
+    }
+    if n % 6 == 0 {
+        let role = SYNC_ROLE.load(Ordering::Relaxed);
+        if role == ROLE_HOST {
+            host_tick();
+        } else if role == ROLE_CLIENT {
+            client_tick();
+        }
+    }
+    IN_HOOK.store(false, Ordering::SeqCst);
+}
+
+fn install_hook() -> bool {
+    const PROLOGUE: [u8; 15] = [0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x74, 0x24, 0x10, 0x48, 0x89, 0x7C, 0x24, 0x18];
+    let base = w40k_base();
+    if base == 0 {
+        return false;
+    }
+    unsafe {
+        let fnaddr = (base + W40K_MAPVIEW_UPDATE) as *const u8;
+        let cur = std::slice::from_raw_parts(fnaddr, 15);
+        if cur != PROLOGUE {
+            log_line("hook: prologue mismatch");
+            return false;
+        }
+        let mem = VirtualAlloc(std::ptr::null_mut(), STUB_SIZE, 0x3000, PAGE_EXECUTE_READWRITE) as *mut u8;
+        if mem.is_null() {
+            return false;
+        }
+        let tramp = mem;
+        std::ptr::copy_nonoverlapping(fnaddr, tramp, 15);
+        let mut t = 15usize;
+        *tramp.add(t) = 0x48;
+        *tramp.add(t + 1) = 0xB8;
+        std::ptr::write_unaligned(tramp.add(t + 2) as *mut u64, (fnaddr as usize + 15) as u64);
+        t += 10;
+        *tramp.add(t) = 0xFF;
+        *tramp.add(t + 1) = 0xE0;
+
+        let stub = mem.add(0x100);
+        let mut s = 0usize;
+        let put = |bytes: &[u8], s: &mut usize| {
+            std::ptr::copy_nonoverlapping(bytes.as_ptr(), stub.add(*s), bytes.len());
+            *s += bytes.len();
+        };
+        put(&[0x48, 0x81, 0xEC, 0x08, 0x01, 0x00, 0x00], &mut s);
+        put(&[0x48, 0x89, 0x4C, 0x24, 0x20], &mut s);
+        put(&[0x48, 0x89, 0x54, 0x24, 0x28], &mut s);
+        put(&[0x4C, 0x89, 0x44, 0x24, 0x30], &mut s);
+        put(&[0x4C, 0x89, 0x4C, 0x24, 0x38], &mut s);
+        put(&[0x4C, 0x89, 0x54, 0x24, 0x40], &mut s);
+        put(&[0x4C, 0x89, 0x5C, 0x24, 0x48], &mut s);
+        put(&[0x48, 0x89, 0x44, 0x24, 0x50], &mut s);
+        put(&[0xF3, 0x0F, 0x7F, 0x44, 0x24, 0x60], &mut s);
+        put(&[0xF3, 0x0F, 0x7F, 0x4C, 0x24, 0x70], &mut s);
+        put(&[0xF3, 0x0F, 0x7F, 0x54, 0x24, 0x80], &mut s);
+        put(&[0xF3, 0x0F, 0x7F, 0x5C, 0x24, 0x90], &mut s);
+        put(&[0xF3, 0x0F, 0x7F, 0x64, 0x24, 0xA0], &mut s);
+        put(&[0xF3, 0x0F, 0x7F, 0x6C, 0x24, 0xB0], &mut s);
+        put(&[0x48, 0xB8], &mut s);
+        std::ptr::write_unaligned(stub.add(s) as *mut u64, hook_body as usize as u64);
+        s += 8;
+        put(&[0xFF, 0xD0], &mut s);
+        put(&[0x48, 0x8B, 0x4C, 0x24, 0x20], &mut s);
+        put(&[0x48, 0x8B, 0x54, 0x24, 0x28], &mut s);
+        put(&[0x4C, 0x8B, 0x44, 0x24, 0x30], &mut s);
+        put(&[0x4C, 0x8B, 0x4C, 0x24, 0x38], &mut s);
+        put(&[0x4C, 0x8B, 0x54, 0x24, 0x40], &mut s);
+        put(&[0x4C, 0x8B, 0x5C, 0x24, 0x48], &mut s);
+        put(&[0x48, 0x8B, 0x44, 0x24, 0x50], &mut s);
+        put(&[0xF3, 0x0F, 0x6F, 0x44, 0x24, 0x60], &mut s);
+        put(&[0xF3, 0x0F, 0x6F, 0x4C, 0x24, 0x70], &mut s);
+        put(&[0xF3, 0x0F, 0x6F, 0x54, 0x24, 0x80], &mut s);
+        put(&[0xF3, 0x0F, 0x6F, 0x5C, 0x24, 0x90], &mut s);
+        put(&[0xF3, 0x0F, 0x6F, 0x64, 0x24, 0xA0], &mut s);
+        put(&[0xF3, 0x0F, 0x6F, 0x6C, 0x24, 0xB0], &mut s);
+        put(&[0x48, 0x81, 0xC4, 0x08, 0x01, 0x00, 0x00], &mut s);
+        put(&[0x48, 0xB8], &mut s);
+        std::ptr::write_unaligned(stub.add(s) as *mut u64, tramp as usize as u64);
+        s += 8;
+        put(&[0xFF, 0xE0], &mut s);
+
+        FlushInstructionCache(GetCurrentProcess(), mem as *const c_void, STUB_SIZE);
+
+        let mut old: u32 = 0;
+        if VirtualProtect(fnaddr as *mut c_void, 15, PAGE_EXECUTE_READWRITE, &mut old) == 0 {
+            log_line("hook: VirtualProtect failed");
+            return false;
+        }
+        let mut patch = [0u8; 15];
+        patch[0] = 0x48;
+        patch[1] = 0xB8;
+        *(patch.as_mut_ptr().add(2) as *mut u64) = stub as usize as u64;
+        patch[10] = 0xFF;
+        patch[11] = 0xE0;
+        patch[12] = 0x90;
+        patch[13] = 0x90;
+        patch[14] = 0x90;
+        std::ptr::copy_nonoverlapping(patch.as_ptr(), fnaddr as *mut u8, 15);
+        FlushInstructionCache(GetCurrentProcess(), fnaddr as *const c_void, 15);
+        let mut dummy: u32 = 0;
+        VirtualProtect(fnaddr as *mut c_void, 15, old, &mut dummy);
+        log_line(&format!("hook: installed mapview update hook base={:x}", base));
+        true
+    }
+}
+
+pub fn ensure_init() -> bool {
+    *INIT_DONE.get_or_init(|| unsafe {
+        let mut h: HModule = std::ptr::null_mut();
+        GetModuleHandleExA(0x4 | 0x1, ensure_init as usize as *const u8, &mut h);
+        let role = match std::env::var("KRONUS_SYNC").map(|s| s.trim().to_ascii_lowercase()) {
+            Ok(v) if v == "host" => ROLE_HOST,
+            Ok(v) if v == "client" => ROLE_CLIENT,
+            _ => ROLE_OFF,
+        };
+        SYNC_ROLE.store(role, Ordering::SeqCst);
+        let ok = if HOOK_INSTALLED.compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst).is_ok() {
+            install_hook()
+        } else {
+            true
+        };
+        log_line(&format!("ensure_init hook={} role={} backend={}", ok, role, campaign_backend().map(|(k, b, _)| format!("{:?}@{:x}", k, b)).unwrap_or_else(|| "none".into())));
+        ok
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn metamap_sync_set_role(role: u32) -> i32 {
+    if role > ROLE_CLIENT {
+        return 0;
+    }
+    if role != SYNC_ROLE.load(Ordering::SeqCst) {
+        if let Ok(mut g) = HOST_PUBLISHED.lock() {
+            g.clear();
+        }
+        HOST_STABLE.store(0, Ordering::Relaxed);
+        SYNC_ROLE.store(role, Ordering::SeqCst);
+    }
+    1
+}
+
+#[no_mangle]
+pub extern "C" fn metamap_sync_role() -> u32 {
+    SYNC_ROLE.load(Ordering::SeqCst)
+}
+
+#[no_mangle]
+pub extern "C" fn metamap_host_seq() -> u32 {
+    HOST_SEQ.load(Ordering::SeqCst)
+}
+
+#[no_mangle]
+pub extern "C" fn metamap_client_seq() -> u32 {
+    CLIENT_SEQ.load(Ordering::SeqCst)
+}
+
+#[no_mangle]
+pub extern "C" fn metamap_host_publish_now() -> i32 {
+    let backend = match campaign_backend() {
+        Some(b) => b,
+        None => return 0,
+    };
+    let state = unsafe { *(backend.2 as *const usize).add(1) };
+    let h64 = unsafe { state_hash(state) };
+    let h32 = (h64 ^ (h64 >> 32)) as u32;
+    let bytes = match metamap_capture() {
+        Some(b) if b.len() > 16 => b,
+        _ => return 0,
+    };
+    let dir = sync_dir();
+    let _ = std::fs::create_dir_all(&dir);
+    if !atomic_write(&dir.join("host_snapshot.cmp"), &bytes) {
+        return 0;
+    }
+    let seq = HOST_SEQ.fetch_add(1, Ordering::SeqCst) + 1;
+    let turn = unsafe { *(state as *const u32).add(0xc / 4) };
+    let filehash = fnv64(&bytes);
+    let meta = format!(
+        "seq={}\nturn={}\npublished_hash={}\nstate_hash={}\nfile_hash={}\nsize={}\ntime_ms={}\n",
+        seq, turn, hex_u64(h64), h32, hex_u64(filehash), bytes.len(), now_ms()
+    );
+    let _ = atomic_write(&dir.join("host_snapshot.meta"), meta.as_bytes());
+    if let Ok(mut g) = HOST_PUBLISHED.lock() {
+        *g = h32.to_le_bytes().to_vec();
+    }
+    log_line(&format!("host: published(force) seq={} turn={} state_hash={} file_hash={} size={}", seq, turn, hex_u64(h64), hex_u64(filehash), bytes.len()));
+    1
+}
+
+#[no_mangle]
+pub extern "C" fn metamap_sync_info(buf: *mut u8, len: usize) -> i32 {
+    if buf.is_null() || len == 0 {
+        return -1;
+    }
+    let role = match SYNC_ROLE.load(Ordering::SeqCst) {
+        ROLE_HOST => "host",
+        ROLE_CLIENT => "client",
+        _ => "off",
+    };
+    let (h64, h32) = match campaign_backend().map(|b| unsafe { state_hash(*(b.2 as *const usize).add(1)) }) {
+        Some(v) => (v, (v ^ (v >> 32)) as u32),
+        None => (0, 0),
+    };
+    let text = format!(
+        "role={}\nhost_seq={}\nclient_seq={}\nstate_hash={}\nstate_hash32={}\nsync_dir={}\n",
+        role,
+        HOST_SEQ.load(Ordering::SeqCst),
+        CLIENT_SEQ.load(Ordering::SeqCst),
+        hex_u64(h64),
+        h32,
+        sync_dir().display()
+    );
+    let b = text.as_bytes();
+    let n = b.len().min(len.saturating_sub(1));
+    unsafe {
+        std::ptr::copy_nonoverlapping(b.as_ptr(), buf, n);
+        *buf.add(n) = 0;
+    }
+    n as i32
+}
+
+#[no_mangle]
+pub extern "C" fn metamap_ensure_hook() -> i32 {
+    if ensure_init() {
+        1
+    } else {
+        0
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn metamap_capture_export(path_utf8: *const u8) -> i32 {
+    if path_utf8.is_null() {
+        return 0;
+    }
+    let cstr = unsafe { std::ffi::CStr::from_ptr(path_utf8 as *const i8) };
+    let path = match cstr.to_str() {
+        Ok(s) => s,
+        Err(_) => return 0,
+    };
+    match metamap_capture() {
+        Some(b) => {
+            let ok = std::fs::write(path, &b).is_ok();
+            if ok {
+                1
+            } else {
+                0
+            }
+        }
+        None => 0,
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn metamap_apply_export(data: *const u8, len: usize) -> i32 {
+    if data.is_null() || len == 0 {
+        return 0;
+    }
+    let bytes = unsafe { std::slice::from_raw_parts(data, len) };
+    metamap_apply(bytes);
+    1
+}

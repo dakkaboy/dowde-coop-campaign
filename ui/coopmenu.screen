@@ -1,0 +1,987 @@
+Screen = {
+	version = 4,
+	Widgets = {
+		type = "Group",
+		name = "grp_Screen",
+		position = {
+			0,
+			0,
+		},
+		HitArea = {
+			{
+				type = "Rectangle",
+				size = {
+					1,
+					1,
+				},
+				position = {
+					0,
+					0,
+				},
+			},
+		},
+		Children = {
+			{
+				type = "Group",
+				style = {
+					"DefaultStyles",
+					"defStyleGroup",
+				},
+				position = {
+					0,
+					0,
+				},
+				HitArea = {
+					{
+						type = "Rectangle",
+						size = {
+							1,
+							1,
+						},
+						position = {
+							0,
+							0,
+						},
+					},
+				},
+				name = "bgShadow",
+				Presentation = {
+					Art = {
+						{
+							type = "Graphic",
+							ID = 18289,
+							texture = "art/ui/textures/bg_shadow.tga",
+							states = {
+								"Normal",
+								"Active",
+								"Hover",
+								"Disabled",
+							},
+						},
+						{
+							type = "Rectangle",
+							position = {
+								0,
+								0.95703,
+							},
+							ID = 208591,
+							size = {
+								1,
+								0.04297,
+							},
+							states = {
+								"Normal",
+								"Active",
+								"Hover",
+								"Disabled",
+							},
+						},
+					},
+				},
+				size = {
+					1,
+					1,
+				},
+			},
+			{
+				type = "Group",
+				HitArea = {
+					{
+						type = "Rectangle",
+						size = {
+							1,
+							1,
+						},
+						position = {
+							0,
+							0,
+						},
+					},
+				},
+				name = "grpPopup",
+				position = {
+					0.20000,
+					0.16000,
+				},
+				Children = {
+					{
+						type = "TextLabel",
+						text = "Кооператив",
+						HitArea = {
+							{
+								type = "Rectangle",
+								size = {
+									1,
+									1,
+								},
+								position = {
+									0,
+									0,
+								},
+							},
+						},
+						style = {
+							"UIStyles",
+							"Popup_Info_Text_Entry",
+						},
+						position = {
+							0.050,
+							0.042,
+						},
+						name = "txtCoopTitle",
+						Presentation = {
+							Art = {
+								{
+									type = "Text",
+									textColourBottom = {
+										20,
+										14,
+										10,
+										255,
+									},
+									horzAlign = "Left",
+									ID = 259567,
+									textColourTop = {
+										20,
+										14,
+										10,
+										255,
+									},
+									fontname = "quorum medium bold16",
+									states = {
+										"Normal",
+										"Active",
+										"Hover",
+										"Disabled",
+									},
+								},
+							},
+						},
+						size = {
+							0.50,
+							0.042,
+						},
+					},
+					{
+						type = "TextLabel",
+						text = "Хост (IP или имя):",
+						HitArea = {
+							{
+								type = "Rectangle",
+								size = {
+									1,
+									1,
+								},
+								position = {
+									0,
+									0,
+								},
+							},
+						},
+						style = {
+							"UIStyles",
+							"Popup_Info_Text_Entry",
+						},
+						position = {
+							0.045,
+							0.208,
+						},
+						name = "lblCoopHost",
+						Presentation = {
+							Art = {
+								{
+									type = "Text",
+									textColourBottom = {
+										28,
+										22,
+										16,
+										255,
+									},
+									horzAlign = "Left",
+									ID = 259567,
+									textColourTop = {
+										28,
+										22,
+										16,
+										255,
+									},
+									fontname = "quorum medium bold16",
+									states = {
+										"Normal",
+										"Active",
+										"Hover",
+										"Disabled",
+									},
+								},
+							},
+						},
+						size = {
+							0.25,
+							0.045,
+						},
+					},
+					{
+						type = "EditText",
+						maxTextLength = 64,
+						HitArea = {
+							{
+								type = "Rectangle",
+								size = {
+									1,
+									1,
+								},
+								position = {
+									0,
+									0,
+								},
+							},
+						},
+						name = "editCoopHost",
+						position = {
+							0.215,
+							0.200,
+						},
+						style = {
+							"UIStyles",
+							"rounded Entry Box Popup",
+						},
+						Presentation = {
+							Art = {
+								{
+									type = "Graphic",
+									position = {
+										0.02101,
+										0.15233,
+									},
+									ID = 142730,
+									size = {
+										0.95799,
+										0.69534,
+									},
+									texture = "art/ui/textures/listbox_enter_info_256.tga",
+									states = {
+										"Normal",
+										"Disabled",
+										"Active",
+										"Hover",
+										"Checked",
+									},
+								},
+								{
+									type = "Graphic",
+									position = {
+										0.02101,
+										0.15233,
+									},
+									ID = 142731,
+									size = {
+										0.95799,
+										0.69534,
+									},
+									texture = "art/ui/textures/listbox_enter_info_256_selected.tga",
+									states = {
+										"Active",
+										"Hover",
+										"Checked",
+									},
+								},
+								{
+									type = "Text",
+									textColourBottom = {
+										255,
+										255,
+										255,
+										182,
+									},
+									fontname = "gillsans_bold_16",
+									textColourTop = {
+										255,
+										255,
+										255,
+										178,
+									},
+									multiline = false,
+									position = {
+										0.05481,
+										0,
+									},
+									ID = 142732,
+									padding = {
+										0.00625,
+										0,
+									},
+									size = {
+										0.89039,
+										1,
+									},
+									states = {
+										"Normal",
+										"Disabled",
+										"Active",
+									},
+								},
+								{
+									type = "Text",
+									textColourBottom = {
+										255,
+										255,
+										255,
+										221,
+									},
+									caretColourTop = {
+										255,
+										255,
+										255,
+										255,
+									},
+									fontname = "gillsans_bold_16",
+									textColourTop = {
+										255,
+										255,
+										255,
+										231,
+									},
+									multiline = false,
+									caretColourBottom = {
+										255,
+										255,
+										255,
+										255,
+									},
+									position = {
+										0.05481,
+										0,
+									},
+									ID = 142733,
+									padding = {
+										0.00625,
+										0,
+									},
+									size = {
+										0.89039,
+										1,
+									},
+									states = {
+										"Hover",
+										"Checked",
+									},
+								},
+							},
+						},
+						size = {
+							0.33,
+							0.062,
+						},
+						text = "127.0.0.1",
+					},
+					{
+						type = "TextLabel",
+						text = "Порт:",
+						HitArea = {
+							{
+								type = "Rectangle",
+								size = {
+									1,
+									1,
+								},
+								position = {
+									0,
+									0,
+								},
+							},
+						},
+						style = {
+							"UIStyles",
+							"Popup_Info_Text_Entry",
+						},
+						position = {
+							0.045,
+							0.308,
+						},
+						name = "lblCoopPort",
+						Presentation = {
+							Art = {
+								{
+									type = "Text",
+									textColourBottom = {
+										28,
+										22,
+										16,
+										255,
+									},
+									horzAlign = "Left",
+									ID = 259567,
+									textColourTop = {
+										28,
+										22,
+										16,
+										255,
+									},
+									fontname = "quorum medium bold16",
+									states = {
+										"Normal",
+										"Active",
+										"Hover",
+										"Disabled",
+									},
+								},
+							},
+						},
+						size = {
+							0.25,
+							0.045,
+						},
+					},
+					{
+						type = "EditText",
+						maxTextLength = 5,
+						HitArea = {
+							{
+								type = "Rectangle",
+								size = {
+									1,
+									1,
+								},
+								position = {
+									0,
+									0,
+								},
+							},
+						},
+						name = "editCoopPort",
+						position = {
+							0.215,
+							0.300,
+						},
+						style = {
+							"UIStyles",
+							"rounded Entry Box Popup",
+						},
+						Presentation = {
+							Art = {
+								{
+									type = "Graphic",
+									position = {
+										0.02101,
+										0.15233,
+									},
+									ID = 142730,
+									size = {
+										0.95799,
+										0.69534,
+									},
+									texture = "art/ui/textures/listbox_enter_info_256.tga",
+									states = {
+										"Normal",
+										"Disabled",
+										"Active",
+										"Hover",
+										"Checked",
+									},
+								},
+								{
+									type = "Graphic",
+									position = {
+										0.02101,
+										0.15233,
+									},
+									ID = 142731,
+									size = {
+										0.95799,
+										0.69534,
+									},
+									texture = "art/ui/textures/listbox_enter_info_256_selected.tga",
+									states = {
+										"Active",
+										"Hover",
+										"Checked",
+									},
+								},
+								{
+									type = "Text",
+									textColourBottom = {
+										255,
+										255,
+										255,
+										182,
+									},
+									fontname = "gillsans_bold_16",
+									textColourTop = {
+										255,
+										255,
+										255,
+										178,
+									},
+									multiline = false,
+									position = {
+										0.05481,
+										0,
+									},
+									ID = 142732,
+									padding = {
+										0.00625,
+										0,
+									},
+									size = {
+										0.89039,
+										1,
+									},
+									states = {
+										"Normal",
+										"Disabled",
+										"Active",
+									},
+								},
+								{
+									type = "Text",
+									textColourBottom = {
+										255,
+										255,
+										255,
+										221,
+									},
+									caretColourTop = {
+										255,
+										255,
+										255,
+										255,
+									},
+									fontname = "gillsans_bold_16",
+									textColourTop = {
+										255,
+										255,
+										255,
+										231,
+									},
+									multiline = false,
+									caretColourBottom = {
+										255,
+										255,
+										255,
+										255,
+									},
+									position = {
+										0.05481,
+										0,
+									},
+									ID = 142733,
+									padding = {
+										0.00625,
+										0,
+									},
+									size = {
+										0.89039,
+										1,
+									},
+									states = {
+										"Hover",
+										"Checked",
+									},
+								},
+							},
+						},
+						size = {
+							0.33,
+							0.062,
+						},
+						text = "9999",
+					},
+					{
+						type = "TextLabel",
+						text = "Пароль:",
+						HitArea = {
+							{
+								type = "Rectangle",
+								size = {
+									1,
+									1,
+								},
+								position = {
+									0,
+									0,
+								},
+							},
+						},
+						style = {
+							"UIStyles",
+							"Popup_Info_Text_Entry",
+						},
+						position = {
+							0.045,
+							0.408,
+						},
+						name = "lblCoopPassword",
+						Presentation = {
+							Art = {
+								{
+									type = "Text",
+									textColourBottom = {
+										28,
+										22,
+										16,
+										255,
+									},
+									horzAlign = "Left",
+									ID = 259567,
+									textColourTop = {
+										28,
+										22,
+										16,
+										255,
+									},
+									fontname = "quorum medium bold16",
+									states = {
+										"Normal",
+										"Active",
+										"Hover",
+										"Disabled",
+									},
+								},
+							},
+						},
+						size = {
+							0.25,
+							0.045,
+						},
+					},
+					{
+						type = "EditText",
+						maxTextLength = 32,
+						HitArea = {
+							{
+								type = "Rectangle",
+								size = {
+									1,
+									1,
+								},
+								position = {
+									0,
+									0,
+								},
+							},
+						},
+						name = "editCoopPassword",
+						position = {
+							0.215,
+							0.400,
+						},
+						style = {
+							"UIStyles",
+							"rounded Entry Box Popup",
+						},
+						Presentation = {
+							Art = {
+								{
+									type = "Graphic",
+									position = {
+										0.02101,
+										0.15233,
+									},
+									ID = 142730,
+									size = {
+										0.95799,
+										0.69534,
+									},
+									texture = "art/ui/textures/listbox_enter_info_256.tga",
+									states = {
+										"Normal",
+										"Disabled",
+										"Active",
+										"Hover",
+										"Checked",
+									},
+								},
+								{
+									type = "Graphic",
+									position = {
+										0.02101,
+										0.15233,
+									},
+									ID = 142731,
+									size = {
+										0.95799,
+										0.69534,
+									},
+									texture = "art/ui/textures/listbox_enter_info_256_selected.tga",
+									states = {
+										"Active",
+										"Hover",
+										"Checked",
+									},
+								},
+								{
+									type = "Text",
+									textColourBottom = {
+										255,
+										255,
+										255,
+										182,
+									},
+									fontname = "gillsans_bold_16",
+									textColourTop = {
+										255,
+										255,
+										255,
+										178,
+									},
+									multiline = false,
+									position = {
+										0.05481,
+										0,
+									},
+									ID = 142732,
+									padding = {
+										0.00625,
+										0,
+									},
+									size = {
+										0.89039,
+										1,
+									},
+									states = {
+										"Normal",
+										"Disabled",
+										"Active",
+									},
+								},
+								{
+									type = "Text",
+									textColourBottom = {
+										255,
+										255,
+										255,
+										221,
+									},
+									caretColourTop = {
+										255,
+										255,
+										255,
+										255,
+									},
+									fontname = "gillsans_bold_16",
+									textColourTop = {
+										255,
+										255,
+										255,
+										231,
+									},
+									multiline = false,
+									caretColourBottom = {
+										255,
+										255,
+										255,
+										255,
+									},
+									position = {
+										0.05481,
+										0,
+									},
+									ID = 142733,
+									padding = {
+										0.00625,
+										0,
+									},
+									size = {
+										0.89039,
+										1,
+									},
+									states = {
+										"Hover",
+										"Checked",
+									},
+								},
+							},
+						},
+						size = {
+							0.33,
+							0.062,
+						},
+					},
+					{
+						type = "TextLabel",
+						text = "Укажите адрес хоста или создайте свою игру.",
+						HitArea = {
+							{
+								type = "Rectangle",
+								size = {
+									1,
+									1,
+								},
+								position = {
+									0,
+									0,
+								},
+							},
+						},
+						style = {
+							"UIStyles",
+							"Popup_Info_Text_Entry",
+						},
+						position = {
+							0.045,
+							0.490,
+						},
+						name = "txtCoopStatus",
+						Presentation = {
+							Art = {
+								{
+									type = "Text",
+									textColourBottom = {
+										110,
+										24,
+										18,
+										255,
+									},
+									horzAlign = "Centre",
+									ID = 259567,
+									textColourTop = {
+										110,
+										24,
+										18,
+										255,
+									},
+									fontname = "quorum medium bold16",
+									states = {
+										"Normal",
+										"Active",
+										"Hover",
+										"Disabled",
+									},
+								},
+							},
+						},
+						size = {
+							0.51,
+							0.055,
+						},
+					},
+					{
+						type = "Button",
+						text = "Создать игру",
+						HitArea = {
+							{
+								type = "Rectangle",
+								size = {
+									1,
+									1,
+								},
+								position = {
+									0,
+									0,
+								},
+							},
+						},
+						name = "btnCoopHost",
+						position = {
+							0.045,
+							0.570,
+						},
+						style = {
+							"UIStyles",
+							"btn_Accept_16pt_WXP_1",
+						},
+						size = {
+							0.17,
+							0.062,
+						},
+					},
+					{
+						type = "Button",
+						text = "Подключиться",
+						HitArea = {
+							{
+								type = "Rectangle",
+								size = {
+									1,
+									1,
+								},
+								position = {
+									0,
+									0,
+								},
+							},
+						},
+						name = "btnCoopJoin",
+						position = {
+							0.235,
+							0.570,
+						},
+						style = {
+							"UIStyles",
+							"btn_Accept_16pt_WXP_1",
+						},
+						size = {
+							0.17,
+							0.062,
+						},
+					},
+					{
+						type = "Button",
+						text = "Назад",
+						HitArea = {
+							{
+								type = "Rectangle",
+								size = {
+									1,
+									1,
+								},
+								position = {
+									0,
+									0,
+								},
+							},
+						},
+						name = "btnCoopBack",
+						position = {
+							0.425,
+							0.570,
+						},
+						style = {
+							"UIStyles",
+							"btn_Accept_16pt_WXP_1",
+						},
+						size = {
+							0.17,
+							0.062,
+						},
+					},
+				},
+				style = {
+					"DefaultStyles",
+					"defStyleGroup",
+				},
+				Presentation = {
+					Art = {
+						{
+							type = "Graphic",
+							position = {
+								0.02667,
+								0.02003,
+							},
+							ID = 17324,
+							size = {
+								0.94667,
+								0.95994,
+							},
+							texture = "generic:art/ui/textures/bg_popup_med.tga",
+							states = {
+								"Normal",
+								"Active",
+								"Hover",
+								"Disabled",
+							},
+						},
+					},
+				},
+				size = {
+					0.60000,
+					0.68000,
+				},
+			},
+		},
+		size = {
+			1,
+			1,
+		},
+	},
+}
