@@ -1,0 +1,9 @@
+target/
+notes/
+*.pdb
+*.lib
+*.exp
+*.obj
+scratch/
+*.log
+*.tmp

@@ -1,0 +1,16 @@
+[global]
+UIName = Kronus Co-op Campaign
+Description = Standalone co-op campaign for Dawn of War Definitive Edition
+DllName = DXP3Mod
+ModFolder = KronusCoop
+ModVersion = 0.1
+Playable = 1
+RuntimeMode = 3
+DataFolder.1 = %LOCALE%\Data
+DataFolder.2 = Data
+ArchiveFile.1 = %LOCALE%\DoWDELocale
+ArchiveFile.2 = DoWDE
+RequiredMod.1 = DXP3
+RequiredMod.2 = DXP2
+RequiredMod.3 = WXP
+RequiredMod.4 = W40k

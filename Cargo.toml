@@ -1,0 +1,12 @@
+[package]
+name = "kronus-coop-mod"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+name = "KronusCoopMod"
+crate-type = ["cdylib"]
+
+[profile.release]
+panic = "abort"
+opt-level = 2
