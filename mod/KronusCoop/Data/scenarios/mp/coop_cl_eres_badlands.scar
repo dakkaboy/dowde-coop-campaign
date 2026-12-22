@@ -1,15 +1,22 @@
--- coop pilot: MetaMap_* stubs for skirmish/network play (no meta campaign state)
+-- coop pilot: MetaMap_* stubs for network play (Space Marines humans vs Chaos AI)
 function MetaMap_GetPlayerRaceName() return "space_marine_race" end
 function MetaMap_GetAttackerRaceName() return "space_marine_race" end
 function MetaMap_GetDefenderRaceName() return "chaos_marine_race" end
 function MetaMap_GetAttackingTerritoryIndex() return 0 end
 function MetaMap_GetDefendingTerritoryIndex() return 0 end
 function MetaMap_GetTerritoryMilitaryStrength(idx) return 3 end
-function MetaMap_GetTerritoryOpponentCount(idx) return 0 end
+function MetaMap_GetTerritoryOpponentCount(idx) return 1 end
 function MetaMap_GetTerritoryOpponentDifficulty(idx, n) return 1 end
 function MetaMap_GetAttackingRaceStartingEntitiesList(race) return {} end
 function MetaMap_GetRaceStartingSquadsList(race) return {} end
 function MetaMap_UpdatePlayerWargear(player) end
+function Coop_AllHumansDead()
+  local p
+  for p = 0, 1 do
+    if Player_HasBuildingsExcept(p, {}) or Player_HasSquadsExcept(p, {}) then return false end
+  end
+  return true
+end
 -------------------------------------------------
 --[[ IMPORTS ]]
 -------------------------------------------------
@@ -1950,13 +1957,15 @@ function Rule_EndGameWin() --
 	if Objective_Unit_Kills ~= nil and Objective_Exists(Objective_Unit_Kills.title_id) and Objective_GetState(Objective_Unit_Kills.title_id) == OS_Complete then
 		
 		Rule_RemoveAll()
-		World_SetTeamWin(g_Player1,"")
+		World_SetTeamWin(0,"")
+World_SetTeamWin(1,"")
 		Rule_AddIntervalEx(Rule_GameOver, 5, 1)
 		
 	else]]if Event_IsAnyRunning() == false and g_player_win == true then
 		
 		Rule_RemoveAll()
-		World_SetTeamWin(g_Player1,"")
+		World_SetTeamWin(0,"")
+World_SetTeamWin(1,"")
 		Rule_AddIntervalEx(Rule_GameOver, 5, 1)
 		
 	end
@@ -2012,12 +2021,8 @@ function Rule_EndGameLose()
 				Rule_Remove( Rule_EndGameLose )
 			end]]
 	
-		if( Player_HasBuildingsExcept(g_Player1, g_building_exceptions) == false ) then
-			if( Player_HasSquadsExcept(g_Player1, g_unit_exceptions ) == false ) then
-				
-				g_player_fail = true
-				
-			end
+		if( Coop_AllHumansDead() ) then
+			g_player_fail = true
 		end
 		
 		if Event_IsAnyRunning() == false and g_player_fail == true then --[[Lose due to not killing enough enemies or not razing enough buildings]]	
