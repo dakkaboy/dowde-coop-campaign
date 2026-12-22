@@ -63,6 +63,51 @@ function Coop_IsHuman(p)
   return not Coop_IsAI(p)
 end
 
+function Coop_PlayerId(p)
+  if Player_GetID ~= nil then
+    local ok, id = pcall(Player_GetID, p)
+    if ok and id ~= nil then
+      return tostring(id)
+    end
+  end
+  return Coop_Name(p)
+end
+
+function Coop_Leader()
+  local n = World_GetPlayerCount()
+  for i = 0, n - 1 do
+    local p = World_GetPlayerAt(i)
+    if not Coop_IsAI(p) then
+      return p
+    end
+  end
+  return World_GetPlayerAt(0)
+end
+
+function Coop_SamePlayer(a, b)
+  if a == nil or b == nil then
+    return false
+  end
+  return Coop_PlayerId(a) == Coop_PlayerId(b)
+end
+
+function Coop_IsAlly(p)
+  if Coop_IsAI(p) then
+    return false
+  end
+  return not Coop_SamePlayer(p, Coop_Leader())
+end
+
+function Coop_RemoveAllyStarts()
+  local n = World_GetPlayerCount()
+  for i = 0, n - 1 do
+    local p = World_GetPlayerAt(i)
+    if Coop_IsAlly(p) and Coop_HasStartBase(p) then
+      Player_DespawnAll(p, 1, 1)
+    end
+  end
+end
+
 function Coop_TeamFix()
   local n = World_GetPlayerCount()
   for i = 0, n - 1 do
@@ -118,13 +163,9 @@ function Coop_RemapPlayers()
     local p = World_GetPlayerAt(i)
     if Coop_IsAI(p) then
       table.insert(ais, p)
-    elseif Coop_Name(p) ~= "Aria" then
-      localHuman = p
     end
   end
-  if localHuman == nil then
-    localHuman = World_GetPlayerAt(0)
-  end
+  localHuman = Coop_Leader()
   local cnt = table.getn(ais)
   local function resolve(ph)
     if ph == 0 or cnt < 1 then
@@ -174,17 +215,20 @@ end
 
 function Coop_Start()
   Coop_TeamFix()
+  Coop_RemoveAllyStarts()
+  Rule_AddOneShot(Coop_RemoveAllyStarts, 1.5)
 end
 
 function Coop_HumansAlive()
-  local n = World_GetPlayerCount()
-  for i = 0, n - 1 do
-    local p = World_GetPlayerAt(i)
-    if Coop_IsHuman(p) and Player_IsAlive(p) then
-      if Player_HasBuildingsExcept(p, {}) or Player_HasSquadsExcept(p, {}) then
-        return true
-      end
-    end
+  local p = Coop_Leader()
+  if p == nil or not Player_IsAlive(p) then
+    return false
+  end
+  if Player_HasBuildingsExcept(p, {}) then
+    return true
+  end
+  if Player_HasSquadsExcept(p, {}) then
+    return true
   end
   return false
 end

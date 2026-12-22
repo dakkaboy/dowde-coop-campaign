@@ -43,6 +43,7 @@ static SIM_REMOTE: AtomicU32 = AtomicU32::new(0);
 static FAKE_LOADED: AtomicU32 = AtomicU32::new(0);
 static CAMP_HOOKED: AtomicU32 = AtomicU32::new(0);
 static PENDING_CAMPAIGN: Mutex<Option<String>> = Mutex::new(None);
+static AUTO_JOIN: Mutex<Option<String>> = Mutex::new(None);
 static SESSIONS: Mutex<Vec<(String, [usize; 2])>> = Mutex::new(Vec::new());
 
 fn game_dir() -> String {
@@ -295,6 +296,10 @@ unsafe fn campaign_tick() {
         "campaign host: sub_140d13fb0({}) scenario=[{}] lobby={:x}",
         r, mpname, lobby
     ));
+    if r != 0 {
+        let sent = crate::syncnet::broadcast_battle_start(&mpname);
+        log(&format!("campaign host: battle start event sent={}", sent));
+    }
     if let Ok(mut p) = PENDING_CAMPAIGN.lock() {
         *p = None;
     }
@@ -521,7 +526,107 @@ unsafe fn human_slots(w40k: usize, app: usize) -> (usize, [u32; 8]) {
     (humans, types)
 }
 
+pub fn request_auto_join(scen: &str) {
+    let s = scen.trim().to_string();
+    if s.is_empty() {
+        return;
+    }
+    log(&format!("auto-join: event received scen=[{}]", s));
+    if let Ok(mut g) = AUTO_JOIN.lock() {
+        *g = Some(s);
+    }
+}
+
+fn start_auto_join(scen: &str) {
+    let pass = crate::syncnet::password_of_last_request();
+    if let Ok(mut h) = HOST_FILTER.lock() {
+        *h = scen.to_string();
+    }
+    if let Ok(mut s) = HOST_SCEN.lock() {
+        *s = SCENARIO.to_string();
+    }
+    if let Ok(mut p) = PASSWORD.lock() {
+        *p = pass.clone();
+    }
+    MODE.store(MODE_JOIN, Ordering::Relaxed);
+    TICKS.store(0, Ordering::Relaxed);
+    STAGE.store(1, Ordering::Relaxed);
+    log(&format!("auto-join: start join scen=[{}] password_len={}", scen, pass.len()));
+}
+
+unsafe fn reset_join_state() {
+    MODE.store(MODE_NONE, Ordering::Relaxed);
+    STAGE.store(0, Ordering::Relaxed);
+    TICKS.store(0, Ordering::Relaxed);
+    JOIN_SENT.store(0, Ordering::Relaxed);
+    LIST_REQUESTED.store(0, Ordering::Relaxed);
+    START_SENT.store(0, Ordering::Relaxed);
+    PENDING_START.store(0, Ordering::Relaxed);
+    READY_DONE.store(0, Ordering::Relaxed);
+    FAKE_LOADED.store(0, Ordering::Relaxed);
+    SIM_REMOTE.store(0, Ordering::Relaxed);
+    OBSERVER.store(0, Ordering::Relaxed);
+    if let Ok(mut l) = SESSIONS.lock() {
+        l.clear();
+    }
+}
+
+unsafe fn handle_auto_join(stage: u32) {
+    let scen = match AUTO_JOIN.lock() {
+        Ok(mut g) => g.take(),
+        Err(_) => None,
+    };
+    let scen = match scen {
+        Some(s) => s,
+        None => return,
+    };
+    if stage == 0 {
+        start_auto_join(&scen);
+        return;
+    }
+    let mode = MODE.load(Ordering::Relaxed);
+    if stage >= 8 {
+        let w40k = GetModuleHandleA(std::ptr::null()) as usize;
+        let mut in_game = true;
+        if w40k != 0 {
+            let app = call1(w40k + 0xbd7820, 0);
+            if app != 0 {
+                let appimpl = read_u64(app + 8);
+                let started = if appimpl != 0 { read_u64(appimpl + 0x2180) } else { 0 };
+                if started == 0 {
+                    in_game = false;
+                }
+            }
+        }
+        if in_game {
+            log(&format!("auto-join: ignored scen=[{}] (in battle)", scen));
+            return;
+        }
+        reset_join_state();
+        log("auto-join: previous battle finished, join state reset");
+        start_auto_join(&scen);
+        return;
+    }
+    if mode == MODE_JOIN && stage == 3 && JOIN_SENT.load(Ordering::Relaxed) == 0 {
+        let pass = crate::syncnet::password_of_last_request();
+        if let Ok(mut h) = HOST_FILTER.lock() {
+            *h = scen.clone();
+        }
+        if let Ok(mut p) = PASSWORD.lock() {
+            *p = pass.clone();
+        }
+        LIST_REQUESTED.store(0, Ordering::Relaxed);
+        log(&format!("auto-join: join filter updated scen=[{}] password_len={}", scen, pass.len()));
+        return;
+    }
+    log(&format!("auto-join: ignored scen=[{}] (busy mode={} stage={})", scen, mode, stage));
+}
+
 unsafe fn tick() {
+    let stage = STAGE.load(Ordering::Relaxed);
+    if stage == 0 || stage >= 8 || (MODE.load(Ordering::Relaxed) == MODE_JOIN && stage == 3) {
+        handle_auto_join(stage);
+    }
     let stage = STAGE.load(Ordering::Relaxed);
     if stage == 0 {
         let dir = game_dir();
@@ -635,6 +740,8 @@ unsafe fn tick() {
         send_input(lobby, &mut ev);
         START_SENT.store(1, Ordering::Relaxed);
         log(&format!("sent StartGame input event lobby={:x}", lobby));
+        let sent = crate::syncnet::broadcast_battle_start(&scen_key);
+        log(&format!("setup: battle start event sent={}", sent));
     }
     let mode = MODE.load(Ordering::Relaxed);
     if stage == 1 && mode == MODE_CAMPAIGN_TEST {
@@ -724,9 +831,16 @@ unsafe fn tick() {
             START_SENT.store(1, Ordering::Relaxed);
             let scen_key = HOST_SCEN.lock().map(|s| s.clone()).unwrap_or_else(|_| SCENARIO.to_string());
             let (player_race, def_race) = campaign_room_races(&scen_key);
-            set_slot_race(w40k, app, 0, &player_race);
-            if *((call2(w40k + 0xbf7cf0, call1(w40k + 0xbd6c70, app), 1)) as *const u32) == 2 {
-                set_slot_race(w40k, app, 1, &player_race);
+            let gs3 = call1(w40k + 0xbd6c70, app);
+            let n3 = if gs3 != 0 { call1(w40k + 0xbf69f0, gs3) } else { 0 };
+            for i in 0..n3.min(8) {
+                let slot = call2(w40k + 0xbf7cf0, gs3, i);
+                if slot != 0 {
+                    let t = *(slot as *const u32);
+                    if t == 0 || t == 2 {
+                        set_slot_race(w40k, app, i, &player_race);
+                    }
+                }
             }
             let (max_ai, _) = room_layout(8, is_stronghold_scen(&scen_key));
             add_ai_slots(w40k, app, &def_race, max_ai);
@@ -735,6 +849,8 @@ unsafe fn tick() {
             ctor(ev.as_mut_ptr() as usize, 0xc, 0);
             send_input(lobby, &mut ev);
             log(&format!("host: humans={} -> sent StartGame (player_race={} defender={})", humans, player_race, def_race));
+            let sent = crate::syncnet::broadcast_battle_start(&scen_key);
+            log(&format!("host: battle start event sent={}", sent));
         }
         if START_SENT.load(Ordering::Relaxed) == 1 && READY_DONE.load(Ordering::Relaxed) == 0 {
             let b = read_u64(lobby + 0x28);
@@ -762,7 +878,8 @@ unsafe fn tick() {
                     let gs2 = call1(w40k + 0xbd6c70, app);
                     let nslots = if gs2 != 0 { call1(w40k + 0xbf69f0, gs2) } else { 0 };
                     let scen_key = HOST_SCEN.lock().map(|s| s.clone()).unwrap_or_else(|_| SCENARIO.to_string());
-                    if nslots >= 2 && is_stronghold_scen(&scen_key) {
+                    let keep_remote = std::env::var("KRONUS_KEEP_REMOTE").map(|v| v.trim() == "1").unwrap_or(false);
+                    if nslots >= 2 && is_stronghold_scen(&scen_key) && SIM_REMOTE.load(Ordering::Relaxed) == 1 && !keep_remote {
                         let (_, def_race) = campaign_room_races(&scen_key);
                         set_slot_ai(w40k, app, nslots - 1, "AI Defender", &def_race);
                         log(&format!("host: stronghold map, slot{} converted from remote human to AI ({})", nslots - 1, def_race));

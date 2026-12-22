@@ -15,6 +15,9 @@ const KIND_WORLD: u16 = 2;
 const KIND_HEARTBEAT: u16 = 9;
 const MAGIC_SNAP: &[u8; 4] = b"KRNS";
 const MAGIC_WORLD: &[u8; 4] = b"KRNW";
+const MAGIC_EVT: &[u8; 4] = b"KRNE";
+const KIND_BATTLE_START: u16 = 1;
+const HELLO_EVENTS_VER: &str = "2";
 const WORLD_FULL_MARK: u32 = u32::MAX;
 const MAX_PAYLOAD: usize = 8 * 1024 * 1024;
 const DEFAULT_PORT: u16 = 25565;
@@ -44,8 +47,10 @@ struct HostState {
 }
 
 static HOST_STATE: Mutex<Option<HostState>> = Mutex::new(None);
-static HOST_CONNS: Mutex<Vec<(u64, Arc<Mutex<TcpStream>>)>> = Mutex::new(Vec::new());
+static HOST_CONNS: Mutex<Vec<(u64, Arc<Mutex<TcpStream>>, bool)>> = Mutex::new(Vec::new());
 static ACTIVE_CLIENT: Mutex<Option<Arc<ClientShared>>> = Mutex::new(None);
+static STORED_HOST: Mutex<String> = Mutex::new(String::new());
+static STORED_PASS: Mutex<String> = Mutex::new(String::new());
 
 fn now_ms() -> u128 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0)
@@ -281,6 +286,64 @@ fn broadcast_frame(frame: &[u8]) {
     }
 }
 
+pub fn broadcast_battle_start(scen: &str) -> usize {
+    let payload = scen.as_bytes();
+    let frame = make_frame(MAGIC_EVT, KIND_BATTLE_START, 1, 0, fnv64(payload), payload);
+    let targets: Vec<Arc<Mutex<TcpStream>>> = match HOST_CONNS.lock() {
+        Ok(g) => g.iter().filter(|c| c.2).map(|c| c.1.clone()).collect(),
+        Err(_) => return 0,
+    };
+    let mut sent = 0usize;
+    for t in targets {
+        if let Ok(mut s) = t.lock() {
+            if s.write_all(&frame).is_ok() {
+                sent += 1;
+            }
+        }
+    }
+    log(&format!("host: battle start event scen=[{}] sent={}", scen, sent));
+    sent
+}
+
+pub fn password_of_last_request() -> String {
+    STORED_PASS.lock().map(|g| g.clone()).unwrap_or_default()
+}
+
+pub fn publish_snapshot(bytes: &[u8], turn: u32) -> bool {
+    if HOST_RUNNING.load(Ordering::SeqCst) == 0 || bytes.len() < 16 {
+        return false;
+    }
+    let dir = sync_root();
+    let _ = std::fs::create_dir_all(&dir);
+    let tmp = dir.join("host_snapshot.tmp");
+    let snap = dir.join("host_snapshot.cmp");
+    if std::fs::write(&tmp, bytes).is_err() {
+        return false;
+    }
+    if std::fs::rename(&tmp, &snap).is_err() {
+        return false;
+    }
+    let _ = std::fs::create_dir_all(&dir);
+    let seq = match std::fs::read_to_string(dir.join("host_snapshot.meta")).ok().and_then(|m| parse_u32_field(&m, "seq")) {
+        Some(prev) => crate::metamap::host_next_seq().max(prev.saturating_add(1)),
+        None => crate::metamap::host_next_seq(),
+    };
+    let filehash = fnv64(bytes);
+    let meta = format!(
+        "seq={}\nturn={}\npublished_hash=0\nstate_hash=0\nfile_hash={:016x}\nsize={}\ntime_ms={}\n",
+        seq,
+        turn,
+        filehash,
+        bytes.len(),
+        now_ms()
+    );
+    if !world::write_atomic(&dir.join("host_snapshot.meta"), meta.as_bytes()) {
+        return false;
+    }
+    log(&format!("host: published battle snapshot seq={} turn={} file_hash={:016x} size={}", seq, turn, filehash, bytes.len()));
+    true
+}
+
 fn send_locked(writer: &Arc<Mutex<TcpStream>>, bytes: &[u8]) -> bool {
     match writer.lock() {
         Ok(mut s) => s.write_all(bytes).is_ok(),
@@ -447,7 +510,9 @@ fn handle_client(gen: u64, mut stream: TcpStream, peer: String, password: String
         log(&format!("host: {} denied (bad password)", peer));
         return;
     }
-    if stream.write_all(b"WELCOME 1\n").is_err() {
+    let events = parts[1].trim() == HELLO_EVENTS_VER;
+    let welcome = if events { b"WELCOME 2\n" } else { b"WELCOME 1\n" };
+    if stream.write_all(welcome).is_err() {
         return;
     }
     let writer = match stream.try_clone() {
@@ -456,8 +521,9 @@ fn handle_client(gen: u64, mut stream: TcpStream, peer: String, password: String
     };
     let conn_id = NEXT_CONN.fetch_add(1, Ordering::SeqCst);
     if let Ok(mut g) = HOST_CONNS.lock() {
-        g.push((conn_id, writer.clone()));
+        g.push((conn_id, writer.clone(), events));
     }
+    log(&format!("host: {} hello_ver={} events={}", peer, parts[1], events));
     if let Some(w) = host_world_snapshot() {
         let _ = send_locked(&writer, &world_full_frame(&w));
     }
@@ -634,6 +700,12 @@ pub fn start_host(port: u16, password: String) {
 
 pub fn start_host_at(port: u16, password: String, dir: PathBuf) {
     let port = if port == 0 { DEFAULT_PORT } else { port };
+    let _ = std::fs::create_dir_all(&dir);
+    let stale = dir.join("host_snapshot.meta").metadata().ok().and_then(|m| m.modified().ok()).and_then(|t| t.elapsed().ok()).map(|e| e.as_secs() >= 3).unwrap_or(false);
+    if stale {
+        let _ = std::fs::remove_file(dir.join("host_snapshot.cmp"));
+        let _ = std::fs::remove_file(dir.join("host_snapshot.meta"));
+    }
     let world = load_host_world(&dir);
     if let Ok(mut g) = HOST_STATE.lock() {
         *g = Some(HostState { world: world.clone(), dir: dir.clone() });
@@ -909,6 +981,28 @@ fn run_client_session(shared: &Arc<ClientShared>, mut stream: TcpStream) -> bool
                     log(&format!("client: world delta out of sync base={} version={} local={} -> resync", delta.base, delta.version, cur));
                 }
             }
+        } else if magic == MAGIC_EVT {
+            if len > 4096 {
+                log(&format!("client: bad event len={}", len));
+                continue;
+            }
+            let mut payload = vec![0u8; len];
+            if read_exact_timeout(&mut stream, &mut payload, Duration::from_secs(10)).is_err() {
+                log("client: event payload read timeout");
+                return false;
+            }
+            let h = fnv64(&payload);
+            if h != hash {
+                log(&format!("client: event hash mismatch got={:016x} want={:016x}", h, hash));
+                continue;
+            }
+            if kind == KIND_BATTLE_START {
+                let scen = String::from_utf8_lossy(&payload).trim().to_string();
+                log(&format!("client: battle start event scen=[{}]", scen));
+                crate::net::request_auto_join(&scen);
+            } else {
+                log(&format!("client: unknown event kind={}", kind));
+            }
         } else {
             log("client: bad frame magic");
             return false;
@@ -951,7 +1045,7 @@ fn client_thread(shared: Arc<ClientShared>, host: String, port: u16, password: S
                 let _ = stream.set_nodelay(true);
                 let _ = stream.set_read_timeout(Some(Duration::from_millis(200)));
                 let _ = stream.set_write_timeout(Some(Duration::from_secs(3)));
-                if stream.write_all(format!("HELLO {} {}\n", PROTO, password).as_bytes()).is_err() {
+                if stream.write_all(format!("HELLO {} {}\n", HELLO_EVENTS_VER, password).as_bytes()).is_err() {
                     std::thread::sleep(backoff);
                     continue;
                 }
@@ -1070,6 +1164,12 @@ fn env_forced() -> u32 {
 fn apply_request(req: &Request) {
     let port: u16 = req.port.trim().parse::<u16>().ok().filter(|&p| p != 0).unwrap_or(DEFAULT_PORT);
     let forced = env_forced() != 4;
+    if let Ok(mut g) = STORED_PASS.lock() {
+        *g = req.pass.clone();
+    }
+    if let Ok(mut g) = STORED_HOST.lock() {
+        *g = req.host.clone();
+    }
     if req.action.eq_ignore_ascii_case("join") {
         if !forced {
             let _ = crate::metamap::metamap_sync_set_role(2);
@@ -1077,11 +1177,11 @@ fn apply_request(req: &Request) {
         let role = crate::metamap::metamap_sync_role();
         log(&format!("request join host={} port={} forced={} race={} sync_role={}", req.host, port, forced, req.race, role));
         start_client_race(&req.host, port, req.pass.clone(), req.race);
-    } else if req.action.eq_ignore_ascii_case("host") {
+    } else if req.action.eq_ignore_ascii_case("host") || req.action.eq_ignore_ascii_case("campaign_test") || req.action.eq_ignore_ascii_case("campaigntest") {
         if !forced {
             let _ = crate::metamap::metamap_sync_set_role(1);
         }
-        log(&format!("request host port={} forced={} race={}", port, forced, req.race));
+        log(&format!("request host action={} port={} forced={} race={}", req.action, port, forced, req.race));
         start_host(port, req.pass.clone());
         HOST_RACE.store(req.race, Ordering::SeqCst);
         let role = crate::metamap::metamap_sync_role();
@@ -1735,5 +1835,23 @@ mod tests {
         cb.stop();
         stop_all();
         println!("{}", syncnet_status());
+    }
+
+    #[test]
+    fn battle_event_frame_layout() {
+        let payload = b"coop_4p_eres_badlands";
+        let f = make_frame(MAGIC_EVT, KIND_BATTLE_START, 1, 0, fnv64(payload), payload);
+        assert_eq!(f.len(), HDR_LEN + payload.len());
+        assert_eq!(&f[0..4], MAGIC_EVT);
+        assert_eq!(u16::from_le_bytes([f[4], f[5]]), PROTO);
+        assert_eq!(u16::from_le_bytes([f[6], f[7]]), KIND_BATTLE_START);
+        let hl = u64::from_le_bytes([f[16], f[17], f[18], f[19], f[20], f[21], f[22], f[23]]);
+        assert_eq!(hl, fnv64(payload));
+        assert_eq!(u32::from_le_bytes([f[24], f[25], f[26], f[27]]) as usize, payload.len());
+        assert_eq!(&f[HDR_LEN..], payload);
+        assert_ne!(MAGIC_EVT, MAGIC_SNAP);
+        assert_ne!(MAGIC_EVT, MAGIC_WORLD);
+        assert_eq!(HELLO_EVENTS_VER, "2");
+        assert_ne!(HELLO_EVENTS_VER, "1");
     }
 }

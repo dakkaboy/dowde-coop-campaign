@@ -189,6 +189,10 @@ unsafe fn state_hash(state: usize) -> u64 {
     h
 }
 
+pub fn host_next_seq() -> u32 {
+    HOST_SEQ.fetch_add(1, Ordering::SeqCst) + 1
+}
+
 fn host_tick() {
     let backend = match campaign_backend() {
         Some(b) => b,
@@ -245,7 +249,7 @@ fn host_tick() {
         log_line("host: snapshot write failed");
         return;
     }
-    let seq = HOST_SEQ.fetch_add(1, Ordering::SeqCst) + 1;
+    let seq = host_next_seq();
     let turn = unsafe { *(state as *const u32).add(0xc / 4) };
     let filehash = fnv64(&bytes);
     let meta = format!(
@@ -927,7 +931,7 @@ pub extern "C" fn metamap_host_publish_now() -> i32 {
     if !atomic_write(&dir.join("host_snapshot.cmp"), &bytes) {
         return 0;
     }
-    let seq = HOST_SEQ.fetch_add(1, Ordering::SeqCst) + 1;
+    let seq = host_next_seq();
     let turn = unsafe { *(state as *const u32).add(0xc / 4) };
     let filehash = fnv64(&bytes);
     let meta = format!(
@@ -1995,8 +1999,75 @@ fn persist_result(win: bool, terr: i32, race: u32, bytes: Option<Vec<u8>>) {
     log_line(&format!("battle result: win={} terr={} race={} wrote={} file={} owner_now={:?}", win, terr, race, ok, save.display(), now));
 }
 
+const CAPTURE_INFLUENCE_REWARD: i32 = 150;
+
+pub fn capture_influence_reward() -> i32 {
+    CAPTURE_INFLUENCE_REWARD
+}
+
+pub fn influence_in_cmp(cmp: &[u8], backend: Backend, race: usize) -> Option<u32> {
+    let (_, data, _) = find_chunk_payload(cmp, b"MMRA")?;
+    match backend {
+        Backend::Dxp2 => {
+            let count = rd_u32(cmp, data + 0x18)? as usize;
+            if race >= count {
+                return None;
+            }
+            rd_u32(cmp, data + 0x1c + race * 4)
+        }
+        Backend::Dxp3 => {
+            let count = rd_u32(cmp, data)? as usize;
+            if race >= count {
+                return None;
+            }
+            rd_u32(cmp, data + 4 + race * 36)
+        }
+    }
+}
+
+unsafe fn add_capture_influence(backend: Backend, state: usize, race: u32) -> Option<(i32, i32)> {
+    let reward = capture_influence_reward();
+    match backend {
+        Backend::Dxp2 => {
+            let begin = read_u64(state + 0x60);
+            let end = read_u64(state + 0x68);
+            if begin == 0 || end <= begin || ((end - begin) / 4) <= race as usize {
+                return None;
+            }
+            let p = (begin + race as usize * 4) as *mut i32;
+            let old = *p;
+            if old < 0 {
+                return None;
+            }
+            let new = old.saturating_add(reward);
+            *p = new;
+            Some((old, new))
+        }
+        Backend::Dxp3 => {
+            let begin = read_u64(state + 0x58);
+            let end = read_u64(state + 0x60);
+            if begin == 0 || end <= begin || ((end - begin) / 8) <= race as usize {
+                return None;
+            }
+            let rec = read_u64(begin + race as usize * 8);
+            if rec == 0 {
+                return None;
+            }
+            let p = rec as *mut i32;
+            let old = *p;
+            if old < 0 {
+                return None;
+            }
+            let new = old.saturating_add(reward);
+            *p = new;
+            Some((old, new))
+        }
+    }
+}
+
 fn apply_battle_result(win: bool, terr: i32, race: u32) {
     let mut bytes: Option<Vec<u8>> = None;
+    let mut turn: u32 = 0;
     match campaign_backend() {
         Some((Backend::Dxp2, _base, holder)) => unsafe {
             let state = *(holder as *const usize).add(1);
@@ -2011,6 +2082,11 @@ fn apply_battle_result(win: bool, terr: i32, race: u32) {
                         *(state as *mut u8).add(0x40) = 1;
                         log_line(&format!("battle result: in-memory capture terr={} -> race={}", terr, race));
                     }
+                    match add_capture_influence(Backend::Dxp2, state, race) {
+                        Some((old, new)) => log_line(&format!("battle result: influence race={} {} -> {} (+{})", race, old, new, new - old)),
+                        None => log_line(&format!("battle result: influence race={} not updated (no state array)", race)),
+                    }
+                    turn = *(state as *const u32).add(0xc / 4);
                     let saved: [(usize, u32); 7] = [
                         (0x128, *(state as *const u32).add(0x128 / 4)),
                         (0x12c, *(state as *const u32).add(0x12c / 4)),
@@ -2049,6 +2125,11 @@ fn apply_battle_result(win: bool, terr: i32, race: u32) {
                         *(state as *mut u8).add(0x50) = 1;
                         log_line(&format!("battle result: in-memory capture terr={} -> race={} (old={})", terr, race, old));
                     }
+                    match add_capture_influence(Backend::Dxp3, state, race) {
+                        Some((old, new)) => log_line(&format!("battle result: influence race={} {} -> {} (+{})", race, old, new, new - old)),
+                        None => log_line(&format!("battle result: influence race={} not updated (no state record)", race)),
+                    }
+                    turn = *(state as *const u32).add(0xc / 4);
                     let saved: [(usize, u32); 7] = [
                         (0x7C, *(state as *const u32).add(0x7C / 4)),
                         (0x80, *(state as *const u32).add(0x80 / 4)),
@@ -2080,7 +2161,13 @@ fn apply_battle_result(win: bool, terr: i32, race: u32) {
         },
         _ => {}
     }
-    persist_result(win, terr, race, bytes);
+    persist_result(win, terr, race, bytes.clone());
+    if win {
+        if let Some(ref b) = bytes {
+            let ok = crate::syncnet::publish_snapshot(b, turn);
+            log_line(&format!("battle result: snapshot publish={}", ok));
+        }
+    }
     log_line("battle result: applied");
 }
 
@@ -2378,6 +2465,27 @@ mod tests {
         dc_owners[17] = 5;
         assert_eq!(terr_owner(&dc_owners, 17, Backend::Dxp2), Some("ork_race"));
         assert_eq!(terr_owner(&dc_owners, 25, Backend::Dxp2), None);
+    }
+
+    #[test]
+    fn capture_influence_reward_and_save_values() {
+        assert_eq!(capture_influence_reward(), 150);
+        let ss = std::fs::read(r"D:\Dev\AgentWork\scratch\dow-coop\A7_ss_new.cmp").expect("ss save");
+        assert_eq!(influence_in_cmp(&ss, Backend::Dxp3, 4), Some(800));
+        assert_eq!(influence_in_cmp(&ss, Backend::Dxp3, 6), Some(0));
+        assert_eq!(influence_in_cmp(&ss, Backend::Dxp3, 10), None);
+        let dc = std::fs::read(r"D:\Dev\AgentWork\scratch\dow-coop\run50\s56_dc_base_backup.cmp").expect("dc save");
+        assert_eq!(influence_in_cmp(&dc, Backend::Dxp2, 5), Some(655));
+        assert_eq!(influence_in_cmp(&dc, Backend::Dxp2, 1), Some(215));
+        assert_eq!(influence_in_cmp(&dc, Backend::Dxp2, 8), None);
+        let mut ss2 = ss.clone();
+        let (_, data, _) = find_chunk_payload(&ss2, b"MMRA").unwrap();
+        let off = data + 4 + 4 * 36;
+        let old = rd_u32(&ss2, off).unwrap();
+        assert_eq!(old, 800);
+        let newb = old + capture_influence_reward() as u32;
+        ss2[off..off + 4].copy_from_slice(&newb.to_le_bytes());
+        assert_eq!(influence_in_cmp(&ss2, Backend::Dxp3, 4), Some(950));
     }
 
     #[test]
