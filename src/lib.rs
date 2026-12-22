@@ -4,6 +4,7 @@ mod metamap;
 mod net;
 mod syncnet;
 mod ui;
+mod world;
 
 use std::ffi::c_void;
 use std::sync::OnceLock;

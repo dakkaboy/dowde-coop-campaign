@@ -1,34 +1,45 @@
 #![allow(non_snake_case)]
 
+use crate::world::{self, Reject, World, WorldDelta, FLAG_KEEP};
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream, ToSocketAddrs};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const PROTO: u16 = 1;
 const HDR_LEN: usize = 28;
 const KIND_SNAPSHOT: u16 = 1;
-const KIND_HEARTBEAT: u16 = 2;
+const KIND_WORLD: u16 = 2;
+const KIND_HEARTBEAT: u16 = 9;
+const MAGIC_SNAP: &[u8; 4] = b"KRNS";
+const MAGIC_WORLD: &[u8; 4] = b"KRNW";
+const WORLD_FULL_MARK: u32 = u32::MAX;
 const MAX_PAYLOAD: usize = 8 * 1024 * 1024;
 const DEFAULT_PORT: u16 = 25565;
 
 static HOST_GEN: AtomicU64 = AtomicU64::new(0);
-static CLIENT_GEN: AtomicU64 = AtomicU64::new(0);
 static HOST_RUNNING: AtomicU32 = AtomicU32::new(0);
-static CLIENT_RUNNING: AtomicU32 = AtomicU32::new(0);
-static CLIENT_DENIED: AtomicU32 = AtomicU32::new(0);
-static CLIENT_CONNECTED: AtomicU32 = AtomicU32::new(0);
-static CLIENT_LAST_SEQ: AtomicU32 = AtomicU32::new(0);
-static CLIENT_APPLIED: AtomicU32 = AtomicU32::new(0);
-static CLIENT_RECONNECTS: AtomicU32 = AtomicU32::new(0);
 static SERVER_CLIENTS: AtomicU32 = AtomicU32::new(0);
 static SERVER_LAST_SEQ: AtomicU32 = AtomicU32::new(0);
+static SERVER_WORLD_DELTAS: AtomicU32 = AtomicU32::new(0);
+static SERVER_WORLD_REJECTS: AtomicU32 = AtomicU32::new(0);
+static SERVER_LAST_WORLD: AtomicU32 = AtomicU32::new(0);
+static NEXT_CONN: AtomicU64 = AtomicU64::new(1);
 static TICKS: AtomicU32 = AtomicU32::new(0);
 static LAST_BODY: Mutex<String> = Mutex::new(String::new());
 static ENV_FORCED: AtomicU32 = AtomicU32::new(0);
 static ENV_FORCED_INIT: AtomicU32 = AtomicU32::new(0);
+
+struct HostState {
+    world: Option<World>,
+    dir: PathBuf,
+}
+
+static HOST_STATE: Mutex<Option<HostState>> = Mutex::new(None);
+static HOST_CONNS: Mutex<Vec<(u64, Arc<Mutex<TcpStream>>)>> = Mutex::new(Vec::new());
+static ACTIVE_CLIENT: Mutex<Option<Arc<ClientShared>>> = Mutex::new(None);
 
 fn now_ms() -> u128 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0)
@@ -52,7 +63,6 @@ pub fn sync_root() -> PathBuf {
 }
 
 fn log(msg: &str) {
-    use std::io::Write as _;
     let path = if std::env::var("KRONUS_SYNC_DIR").map(|d| !d.trim().is_empty()).unwrap_or(false) {
         sync_root().join("syncnet.log")
     } else {
@@ -75,11 +85,20 @@ fn fnv64(bytes: &[u8]) -> u64 {
     h
 }
 
-fn parse_request(body: &str) -> Option<(String, String, String, String)> {
+struct Request {
+    action: String,
+    host: String,
+    port: String,
+    pass: String,
+    race: u32,
+}
+
+fn parse_request(body: &str) -> Option<Request> {
     let mut action = String::new();
     let mut host = String::new();
     let mut port = String::new();
     let mut pass = String::new();
+    let mut race = 0u32;
     for line in body.split(|c| c == '\n' || c == '\r') {
         let line = line.trim();
         if let Some(v) = line.strip_prefix("ACTION=") {
@@ -90,12 +109,14 @@ fn parse_request(body: &str) -> Option<(String, String, String, String)> {
             port = v.trim().to_string();
         } else if let Some(v) = line.strip_prefix("PASSWORD=") {
             pass = v.trim().to_string();
+        } else if let Some(v) = line.strip_prefix("RACE=") {
+            race = v.trim().parse::<u32>().unwrap_or(0);
         }
     }
     if action.is_empty() {
         None
     } else {
-        Some((action, host, port, pass))
+        Some(Request { action, host, port, pass, race })
     }
 }
 
@@ -132,9 +153,9 @@ fn read_snapshot(dir: &PathBuf) -> Option<(u32, u32, Vec<u8>)> {
     Some((seq, turn, bytes))
 }
 
-fn make_frame(kind: u16, seq: u32, turn: u32, hash: u64, payload: &[u8]) -> Vec<u8> {
+fn make_frame(magic: &[u8; 4], kind: u16, seq: u32, turn: u32, hash: u64, payload: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(HDR_LEN + payload.len());
-    out.extend_from_slice(b"KRNS");
+    out.extend_from_slice(magic);
     out.extend_from_slice(&PROTO.to_le_bytes());
     out.extend_from_slice(&kind.to_le_bytes());
     out.extend_from_slice(&seq.to_le_bytes());
@@ -143,6 +164,16 @@ fn make_frame(kind: u16, seq: u32, turn: u32, hash: u64, payload: &[u8]) -> Vec<
     out.extend_from_slice(&(payload.len() as u32).to_le_bytes());
     out.extend_from_slice(payload);
     out
+}
+
+fn world_full_frame(w: &World) -> Vec<u8> {
+    let payload = world::encode_world_payload(&w.owners, &w.flags);
+    make_frame(MAGIC_WORLD, KIND_WORLD, w.version, WORLD_FULL_MARK, fnv64(&payload), &payload)
+}
+
+fn world_delta_frame(d: &WorldDelta) -> Vec<u8> {
+    let payload = world::encode_changes(&d.changes);
+    make_frame(MAGIC_WORLD, KIND_WORLD, d.version, d.base, fnv64(&payload), &payload)
 }
 
 fn read_exact_timeout(s: &mut TcpStream, buf: &mut [u8], timeout: Duration) -> Result<(), ()> {
@@ -209,6 +240,103 @@ fn s_read_byte(s: &mut TcpStream, b: &mut [u8; 1]) -> Result<usize, ()> {
     }
 }
 
+fn load_cmp_world(path: &PathBuf, version: u32) -> Option<World> {
+    let bytes = read_shared(path)?;
+    World::from_cmp(&bytes, version)
+}
+
+fn load_host_world(dir: &PathBuf) -> Option<World> {
+    if let Ok(text) = std::fs::read_to_string(dir.join("world_state.txt")) {
+        if let Some(w) = world::parse_world(&text) {
+            return Some(w);
+        }
+    }
+    let version = std::fs::read_to_string(dir.join("world.version")).ok().and_then(|s| s.trim().parse::<u32>().ok()).unwrap_or(0);
+    load_cmp_world(&dir.join("world.cmp"), version)
+}
+
+fn host_persist_world(dir: &PathBuf, w: &World) {
+    let _ = world::write_atomic(&dir.join("world_state.txt"), world::format_world(w).as_bytes());
+}
+
+fn host_persist_pending(dir: &PathBuf, d: &WorldDelta) {
+    let _ = world::write_atomic(&dir.join("world_pending.txt"), world::format_delta(d).as_bytes());
+}
+
+fn broadcast_frame(frame: &[u8]) {
+    let targets: Vec<Arc<Mutex<TcpStream>>> = match HOST_CONNS.lock() {
+        Ok(g) => g.iter().map(|c| c.1.clone()).collect(),
+        Err(_) => return,
+    };
+    for t in targets {
+        if let Ok(mut s) = t.lock() {
+            let _ = s.write_all(frame);
+        }
+    }
+}
+
+fn send_locked(writer: &Arc<Mutex<TcpStream>>, bytes: &[u8]) -> bool {
+    match writer.lock() {
+        Ok(mut s) => s.write_all(bytes).is_ok(),
+        Err(_) => false,
+    }
+}
+
+fn parse_world_delta_line(line: &str) -> Option<(u32, Vec<(u32, u32, u32)>)> {
+    let mut it = line.split_whitespace();
+    if it.next()? != "WORLD_DELTA" {
+        return None;
+    }
+    let base: u32 = it.next()?.parse().ok()?;
+    let mut ch = Vec::new();
+    for tok in it {
+        let f: Vec<&str> = tok.split(':').collect();
+        if f.len() != 3 {
+            return None;
+        }
+        let terr: u32 = f[0].parse().ok()?;
+        let owner: u32 = f[1].parse().ok()?;
+        let flag: u32 = if f[2] == "-" { FLAG_KEEP } else { f[2].parse().ok()? };
+        ch.push((terr, owner, flag));
+    }
+    Some((base, ch))
+}
+
+fn submit_world_delta(race: u32, base: u32, changes: &[(u32, u32, u32)]) -> Result<WorldDelta, Reject> {
+    let mut st = match HOST_STATE.lock() {
+        Ok(g) => g,
+        Err(_) => return Err(Reject::NoWorld),
+    };
+    let hs = match st.as_mut() {
+        Some(h) => h,
+        None => return Err(Reject::NoWorld),
+    };
+    let w = match hs.world.as_mut() {
+        Some(w) => w,
+        None => return Err(Reject::NoWorld),
+    };
+    let delta = world::arbitrate(w, base, race, changes)?;
+    host_persist_world(&hs.dir, w);
+    host_persist_pending(&hs.dir, &delta);
+    drop(st);
+    let frame = world_delta_frame(&delta);
+    broadcast_frame(&frame);
+    SERVER_WORLD_DELTAS.fetch_add(1, Ordering::SeqCst);
+    SERVER_LAST_WORLD.store(delta.version, Ordering::SeqCst);
+    Ok(delta)
+}
+
+pub fn host_world_snapshot() -> Option<World> {
+    match HOST_STATE.lock() {
+        Ok(g) => g.as_ref().and_then(|h| h.world.clone()),
+        Err(_) => None,
+    }
+}
+
+pub fn host_world_counters() -> (u32, u32) {
+    (SERVER_WORLD_DELTAS.load(Ordering::SeqCst), SERVER_WORLD_REJECTS.load(Ordering::SeqCst))
+}
+
 fn handle_client(gen: u64, mut stream: TcpStream, peer: String, password: String) {
     let _ = stream.set_nodelay(true);
     let _ = stream.set_read_timeout(Some(Duration::from_millis(200)));
@@ -236,11 +364,27 @@ fn handle_client(gen: u64, mut stream: TcpStream, peer: String, password: String
     if stream.write_all(b"WELCOME 1\n").is_err() {
         return;
     }
+    let writer = match stream.try_clone() {
+        Ok(s) => Arc::new(Mutex::new(s)),
+        Err(_) => return,
+    };
+    let conn_id = NEXT_CONN.fetch_add(1, Ordering::SeqCst);
+    if let Ok(mut g) = HOST_CONNS.lock() {
+        g.push((conn_id, writer.clone()));
+    }
+    if let Some(w) = host_world_snapshot() {
+        let _ = send_locked(&writer, &world_full_frame(&w));
+    }
     SERVER_CLIENTS.fetch_add(1, Ordering::SeqCst);
     log(&format!("host: {} authenticated", peer));
+    let mut race = 0u32;
     let mut last_seq: Option<u32> = None;
     let mut last_hb = Instant::now();
-    let dir = sync_root();
+    let dir = match HOST_STATE.lock() {
+        Ok(g) => g.as_ref().map(|h| h.dir.clone()).unwrap_or_else(sync_root),
+        Err(_) => sync_root(),
+    };
+    let _ = std::fs::create_dir_all(&dir);
     loop {
         if HOST_GEN.load(Ordering::SeqCst) != gen {
             break;
@@ -251,28 +395,60 @@ fn handle_client(gen: u64, mut stream: TcpStream, peer: String, password: String
             Ok(n) => rbuf.extend_from_slice(&tmp[..n]),
             Err(_) => {}
         }
+        let mut items: Vec<String> = Vec::new();
         loop {
             let pos = match rbuf.iter().position(|&c| c == b'\n') {
                 Some(p) => p,
                 None => break,
             };
             let line: Vec<u8> = rbuf.drain(..=pos).collect();
-            let line = String::from_utf8_lossy(&line).trim().to_string();
+            items.push(String::from_utf8_lossy(&line).trim().to_string());
+        }
+        let mut quit = false;
+        for line in items {
             if line == "PING" {
-                let _ = stream.write_all(b"PONG\n");
+                let _ = send_locked(&writer, b"PONG\n");
             } else if line == "QUIT" {
                 log(&format!("host: {} quit", peer));
-                SERVER_CLIENTS.fetch_sub(1, Ordering::SeqCst);
-                return;
+                quit = true;
+                break;
+            } else if let Some(v) = line.strip_prefix("IDENT ") {
+                race = v.trim().parse::<u32>().unwrap_or(0);
+                log(&format!("host: {} ident race={}", peer, race));
+            } else if let Some(v) = line.strip_prefix("WORLD_SYNC") {
+                let _ = v;
+                if let Some(w) = host_world_snapshot() {
+                    let _ = send_locked(&writer, &world_full_frame(&w));
+                    log(&format!("host: {} world sync -> version={}", peer, w.version));
+                }
+            } else if line.starts_with("WORLD_DELTA") {
+                match parse_world_delta_line(&line) {
+                    Some((base, changes)) => match submit_world_delta(race, base, &changes) {
+                        Ok(d) => {
+                            log(&format!("host: {} world delta accepted base={} version={} changes={}", peer, d.base, d.version, d.changes.len()));
+                        }
+                        Err(e) => {
+                            SERVER_WORLD_REJECTS.fetch_add(1, Ordering::SeqCst);
+                            log(&format!("host: {} world delta rejected reason={} race={} base={} [{}]", peer, e.tag(), race, base, line));
+                        }
+                    },
+                    None => {
+                        SERVER_WORLD_REJECTS.fetch_add(1, Ordering::SeqCst);
+                        log(&format!("host: {} world delta malformed [{}]", peer, line));
+                    }
+                }
             } else if line.starts_with("ACK") {
                 log(&format!("host: {} ack [{}]", peer, line));
             }
         }
+        if quit {
+            break;
+        }
         if let Some((seq, turn, bytes)) = read_snapshot(&dir) {
             if last_seq != Some(seq) {
                 let h = fnv64(&bytes);
-                let frame = make_frame(KIND_SNAPSHOT, seq, turn, h, &bytes);
-                if stream.write_all(&frame).is_err() {
+                let frame = make_frame(MAGIC_SNAP, KIND_SNAPSHOT, seq, turn, h, &bytes);
+                if !send_locked(&writer, &frame) {
                     break;
                 }
                 last_seq = Some(seq);
@@ -283,12 +459,15 @@ fn handle_client(gen: u64, mut stream: TcpStream, peer: String, password: String
             }
         }
         if last_hb.elapsed() > Duration::from_secs(3) {
-            let frame = make_frame(KIND_HEARTBEAT, last_seq.unwrap_or(0), 0, 0, &[]);
-            if stream.write_all(&frame).is_err() {
+            let frame = make_frame(MAGIC_SNAP, KIND_HEARTBEAT, last_seq.unwrap_or(0), 0, 0, &[]);
+            if !send_locked(&writer, &frame) {
                 break;
             }
             last_hb = Instant::now();
         }
+    }
+    if let Ok(mut g) = HOST_CONNS.lock() {
+        g.retain(|c| c.0 != conn_id);
     }
     SERVER_CLIENTS.fetch_sub(1, Ordering::SeqCst);
     log(&format!("host: {} disconnected", peer));
@@ -333,11 +512,32 @@ fn host_thread(gen: u64, port: u16, password: String) {
 }
 
 pub fn start_host(port: u16, password: String) {
+    start_host_at(port, password, sync_root());
+}
+
+pub fn start_host_at(port: u16, password: String, dir: PathBuf) {
+    let port = if port == 0 { DEFAULT_PORT } else { port };
+    let world = load_host_world(&dir);
+    if let Ok(mut g) = HOST_STATE.lock() {
+        *g = Some(HostState { world: world.clone(), dir: dir.clone() });
+    }
+    if let Ok(mut g) = HOST_CONNS.lock() {
+        g.clear();
+    }
     let gen = HOST_GEN.fetch_add(1, Ordering::SeqCst) + 1;
     HOST_RUNNING.store(1, Ordering::SeqCst);
     SERVER_CLIENTS.store(0, Ordering::SeqCst);
-    let port = if port == 0 { DEFAULT_PORT } else { port };
-    log(&format!("start_host port={} password_len={}", port, password.len()));
+    SERVER_WORLD_DELTAS.store(0, Ordering::SeqCst);
+    SERVER_WORLD_REJECTS.store(0, Ordering::SeqCst);
+    SERVER_LAST_WORLD.store(world.as_ref().map(|w| w.version).unwrap_or(0), Ordering::SeqCst);
+    log(&format!(
+        "start_host port={} password_len={} world={} version={} n={}",
+        port,
+        password.len(),
+        world.is_some(),
+        world.as_ref().map(|w| w.version).unwrap_or(0),
+        world.as_ref().map(|w| w.len()).unwrap_or(0)
+    ));
     std::thread::spawn(move || host_thread(gen, port, password));
 }
 
@@ -345,6 +545,12 @@ pub fn stop_host() {
     HOST_GEN.fetch_add(1, Ordering::SeqCst);
     HOST_RUNNING.store(0, Ordering::SeqCst);
     SERVER_CLIENTS.store(0, Ordering::SeqCst);
+    if let Ok(mut g) = HOST_CONNS.lock() {
+        g.clear();
+    }
+    if let Ok(mut g) = HOST_STATE.lock() {
+        *g = None;
+    }
 }
 
 fn write_incoming(dir: &PathBuf, bytes: &[u8]) -> bool {
@@ -359,21 +565,98 @@ fn write_incoming(dir: &PathBuf, bytes: &[u8]) -> bool {
     std::fs::rename(&tmp, &dst).is_ok()
 }
 
-fn run_client_session(gen: u64, mut stream: TcpStream) -> bool {
-    let dir = sync_root();
-    let mut last_send = Instant::now();
+pub struct ClientShared {
+    stop: AtomicBool,
+    world: Mutex<World>,
+    has_world: AtomicBool,
+    last_seq: AtomicU32,
+    applied: AtomicU32,
+    connected: AtomicU32,
+    denied: AtomicU32,
+    reconnects: AtomicU32,
+    world_applied: AtomicU32,
+    race: u32,
+    dir: PathBuf,
+    conn: Mutex<Option<TcpStream>>,
+}
+
+impl ClientShared {
+    fn new(race: u32, dir: PathBuf) -> ClientShared {
+        ClientShared {
+            stop: AtomicBool::new(false),
+            world: Mutex::new(World { version: 0, owners: Vec::new(), flags: Vec::new() }),
+            has_world: AtomicBool::new(false),
+            last_seq: AtomicU32::new(0),
+            applied: AtomicU32::new(0),
+            connected: AtomicU32::new(0),
+            denied: AtomicU32::new(0),
+            reconnects: AtomicU32::new(0),
+            world_applied: AtomicU32::new(0),
+            race,
+            dir,
+            conn: Mutex::new(None),
+        }
+    }
+
+    pub fn stop(&self) {
+        self.stop.store(true, Ordering::SeqCst);
+        self.connected.store(0, Ordering::SeqCst);
+    }
+
+    pub fn world_snapshot(&self) -> Option<World> {
+        if !self.has_world.load(Ordering::SeqCst) {
+            return None;
+        }
+        self.world.lock().ok().map(|w| w.clone())
+    }
+
+    pub fn owners(&self) -> Option<Vec<u32>> {
+        self.world_snapshot().map(|w| w.owners)
+    }
+
+    pub fn world_version(&self) -> Option<u32> {
+        self.world_snapshot().map(|w| w.version)
+    }
+}
+
+pub fn client_submit_delta(shared: &Arc<ClientShared>, base: u32, changes: &[(u32, u32, u32)]) -> bool {
+    if changes.is_empty() {
+        return false;
+    }
+    let mut line = format!("WORLD_DELTA {}", base);
+    for &(terr, owner, flag) in changes {
+        if flag == FLAG_KEEP {
+            line.push_str(&format!(" {}:{}:-", terr, owner));
+        } else {
+            line.push_str(&format!(" {}:{}:{}", terr, owner, flag));
+        }
+    }
+    line.push('\n');
+    match shared.conn.lock() {
+        Ok(g) => match g.as_ref() {
+            Some(s) => {
+                let mut s2 = match s.try_clone() {
+                    Ok(c) => c,
+                    Err(_) => return false,
+                };
+                s2.write_all(line.as_bytes()).is_ok()
+            }
+            None => false,
+        },
+        Err(_) => false,
+    }
+}
+
+fn run_client_session(shared: &Arc<ClientShared>, mut stream: TcpStream) -> bool {
+    let dir = shared.dir.clone();
     let mut hdr = [0u8; HDR_LEN];
     loop {
-        if CLIENT_GEN.load(Ordering::SeqCst) != gen {
+        if shared.stop.load(Ordering::SeqCst) {
             return true;
         }
         match read_exact_timeout(&mut stream, &mut hdr, Duration::from_secs(8)) {
             Ok(()) => {}
             Err(()) => return false,
-        }
-        if &hdr[0..4] != b"KRNS" {
-            log("client: bad frame magic");
-            return false;
         }
         let ver = u16::from_le_bytes([hdr[4], hdr[5]]);
         let kind = u16::from_le_bytes([hdr[6], hdr[7]]);
@@ -385,40 +668,109 @@ fn run_client_session(gen: u64, mut stream: TcpStream) -> bool {
             log(&format!("client: unsupported proto {}", ver));
             return false;
         }
-        if kind == KIND_HEARTBEAT {
-            continue;
-        }
-        if kind != KIND_SNAPSHOT || len > MAX_PAYLOAD {
-            log(&format!("client: bad frame kind={} len={}", kind, len));
+        let magic = &hdr[0..4];
+        if magic == MAGIC_SNAP {
+            if kind == KIND_HEARTBEAT {
+                continue;
+            }
+            if kind != KIND_SNAPSHOT || len > MAX_PAYLOAD {
+                log(&format!("client: bad frame kind={} len={}", kind, len));
+                return false;
+            }
+            let mut payload = vec![0u8; len];
+            if read_exact_timeout(&mut stream, &mut payload, Duration::from_secs(10)).is_err() {
+                log("client: payload read timeout");
+                return false;
+            }
+            let h = fnv64(&payload);
+            if h != hash {
+                log(&format!("client: hash mismatch seq={} got={:016x} want={:016x}", seq, h, hash));
+                continue;
+            }
+            if !write_incoming(&dir, &payload) {
+                log("client: write incoming.cmp failed");
+                continue;
+            }
+            let _ = stream.write_all(format!("ACK {}\n", seq).as_bytes());
+            shared.last_seq.store(seq, Ordering::SeqCst);
+            shared.applied.fetch_add(1, Ordering::SeqCst);
+            log(&format!("client: got snapshot seq={} turn={} hash={:016x} size={}", seq, turn, h, payload.len()));
+        } else if magic == MAGIC_WORLD {
+            if kind != KIND_WORLD || len > MAX_PAYLOAD {
+                log(&format!("client: bad world frame kind={} len={}", kind, len));
+                return false;
+            }
+            let mut payload = vec![0u8; len];
+            if read_exact_timeout(&mut stream, &mut payload, Duration::from_secs(10)).is_err() {
+                log("client: world payload read timeout");
+                return false;
+            }
+            let h = fnv64(&payload);
+            if h != hash {
+                log(&format!("client: world hash mismatch seq={} got={:016x} want={:016x}", seq, h, hash));
+                continue;
+            }
+            if turn == WORLD_FULL_MARK {
+                match world::decode_world_payload(&payload) {
+                    Some((owners, flags)) => {
+                        let w = World { version: seq, owners, flags };
+                        let n = w.len();
+                        if let Ok(mut g) = shared.world.lock() {
+                            *g = w.clone();
+                        }
+                        shared.has_world.store(true, Ordering::SeqCst);
+                        let _ = world::write_atomic(&dir.join("client_world.txt"), world::format_world(&w).as_bytes());
+                        log(&format!("client: world full version={} n={}", w.version, n));
+                    }
+                    None => log("client: bad world full payload"),
+                }
+            } else {
+                let changes = match world::decode_changes(&payload) {
+                    Some(c) => c,
+                    None => {
+                        log("client: bad world delta payload");
+                        continue;
+                    }
+                };
+                let delta = WorldDelta { base: turn, version: seq, changes };
+                let mut applied = false;
+                let mut need_sync = false;
+                if let Ok(mut g) = shared.world.lock() {
+                    if shared.has_world.load(Ordering::SeqCst) {
+                        match g.apply_checked(&delta) {
+                            Ok(next) => {
+                                *g = next.clone();
+                                applied = true;
+                                let _ = world::write_atomic(&dir.join("client_world.txt"), world::format_world(&next).as_bytes());
+                                let _ = world::write_atomic(&dir.join("world_pending.txt"), world::format_delta(&delta).as_bytes());
+                            }
+                            Err(_) => need_sync = true,
+                        }
+                    } else {
+                        need_sync = true;
+                    }
+                }
+                if applied {
+                    shared.world_applied.fetch_add(1, Ordering::SeqCst);
+                    log(&format!("client: world delta applied base={} version={} changes={} n={}", delta.base, delta.version, delta.changes.len(), payload.len()));
+                } else if need_sync {
+                    let cur = shared.world_version().unwrap_or(0);
+                    let _ = stream.write_all(format!("WORLD_SYNC {}\n", cur).as_bytes());
+                    log(&format!("client: world delta out of sync base={} version={} local={} -> resync", delta.base, delta.version, cur));
+                }
+            }
+        } else {
+            log("client: bad frame magic");
             return false;
         }
-        let mut payload = vec![0u8; len];
-        if read_exact_timeout(&mut stream, &mut payload, Duration::from_secs(10)).is_err() {
-            log("client: payload read timeout");
-            return false;
-        }
-        let h = fnv64(&payload);
-        if h != hash {
-            log(&format!("client: hash mismatch seq={} got={:016x} want={:016x}", seq, h, hash));
-            continue;
-        }
-        if !write_incoming(&dir, &payload) {
-            log("client: write incoming.cmp failed");
-            continue;
-        }
-        let _ = stream.write_all(format!("ACK {}\n", seq).as_bytes());
-        last_send = Instant::now();
-        CLIENT_LAST_SEQ.store(seq, Ordering::SeqCst);
-        CLIENT_APPLIED.fetch_add(1, Ordering::SeqCst);
-        log(&format!("client: got snapshot seq={} turn={} hash={:016x} size={}", seq, turn, h, payload.len()));
     }
 }
 
-fn client_thread(gen: u64, host: String, port: u16, password: String) {
+fn client_thread(shared: Arc<ClientShared>, host: String, port: u16, password: String) {
     let mut backoff = Duration::from_millis(300);
     let mut first_fail = true;
     loop {
-        if CLIENT_GEN.load(Ordering::SeqCst) != gen {
+        if shared.stop.load(Ordering::SeqCst) {
             return;
         }
         let target = format!("{}:{}", host, port);
@@ -440,7 +792,7 @@ fn client_thread(gen: u64, host: String, port: u16, password: String) {
                     log(&format!("client: connect {} failed: {}", target, e));
                     first_fail = false;
                 }
-                CLIENT_RECONNECTS.fetch_add(1, Ordering::SeqCst);
+                shared.reconnects.fetch_add(1, Ordering::SeqCst);
                 std::thread::sleep(backoff);
                 backoff = (backoff * 2).min(Duration::from_secs(2));
                 continue;
@@ -457,21 +809,35 @@ fn client_thread(gen: u64, host: String, port: u16, password: String) {
                 let reply = read_line_timeout(&mut stream, &mut rbuf, Duration::from_secs(6));
                 match reply {
                     Some(l) if l.starts_with("WELCOME") => {
-                        CLIENT_CONNECTED.store(1, Ordering::SeqCst);
+                        shared.connected.store(1, Ordering::SeqCst);
                         first_fail = true;
                         backoff = Duration::from_millis(300);
-                        log(&format!("client: connected to {} [{}]", target, l));
-                        let _ = run_client_session(gen, stream);
-                        CLIENT_CONNECTED.store(0, Ordering::SeqCst);
-                        if CLIENT_GEN.load(Ordering::SeqCst) != gen {
+                        log(&format!("client: connected to {} [{}] race={}", target, l, shared.race));
+                        match stream.try_clone() {
+                            Ok(c) => {
+                                if let Ok(mut g) = shared.conn.lock() {
+                                    *g = Some(c);
+                                }
+                            }
+                            Err(_) => {}
+                        }
+                        if shared.race != 0 {
+                            let _ = stream.write_all(format!("IDENT {}\n", shared.race).as_bytes());
+                        }
+                        let _ = run_client_session(&shared, stream);
+                        shared.connected.store(0, Ordering::SeqCst);
+                        if let Ok(mut g) = shared.conn.lock() {
+                            *g = None;
+                        }
+                        if shared.stop.load(Ordering::SeqCst) {
                             return;
                         }
-                        CLIENT_RECONNECTS.fetch_add(1, Ordering::SeqCst);
+                        shared.reconnects.fetch_add(1, Ordering::SeqCst);
                         log("client: disconnected, retry");
                         std::thread::sleep(Duration::from_millis(300));
                     }
                     Some(l) if l.starts_with("DENY") => {
-                        CLIENT_DENIED.fetch_add(1, Ordering::SeqCst);
+                        shared.denied.fetch_add(1, Ordering::SeqCst);
                         log(&format!("client: denied by host [{}]", l));
                         std::thread::sleep(Duration::from_millis(1500));
                     }
@@ -480,7 +846,7 @@ fn client_thread(gen: u64, host: String, port: u16, password: String) {
                             log("client: no welcome reply");
                             first_fail = false;
                         }
-                        CLIENT_RECONNECTS.fetch_add(1, Ordering::SeqCst);
+                        shared.reconnects.fetch_add(1, Ordering::SeqCst);
                         std::thread::sleep(backoff);
                         backoff = (backoff * 2).min(Duration::from_secs(2));
                     }
@@ -490,24 +856,39 @@ fn client_thread(gen: u64, host: String, port: u16, password: String) {
     }
 }
 
-pub fn start_client(host: &str, port: u16, password: String) {
-    let gen = CLIENT_GEN.fetch_add(1, Ordering::SeqCst) + 1;
-    CLIENT_RUNNING.store(1, Ordering::SeqCst);
-    CLIENT_DENIED.store(0, Ordering::SeqCst);
-    CLIENT_CONNECTED.store(0, Ordering::SeqCst);
-    CLIENT_LAST_SEQ.store(0, Ordering::SeqCst);
-    CLIENT_APPLIED.store(0, Ordering::SeqCst);
-    CLIENT_RECONNECTS.store(0, Ordering::SeqCst);
+pub fn start_client_instance(host: &str, port: u16, password: &str, race: u32, dir: PathBuf) -> Arc<ClientShared> {
     let host = if host.trim().is_empty() { "127.0.0.1".to_string() } else { host.trim().to_string() };
     let port = if port == 0 { DEFAULT_PORT } else { port };
-    log(&format!("start_client host={} port={} password_len={}", host, port, password.len()));
-    std::thread::spawn(move || client_thread(gen, host, port, password));
+    let shared = Arc::new(ClientShared::new(race, dir));
+    log(&format!("start_client host={} port={} password_len={} race={}", host, port, password.len(), race));
+    let s2 = shared.clone();
+    let pw = password.to_string();
+    std::thread::spawn(move || client_thread(s2, host, port, pw));
+    shared
+}
+
+pub fn start_client(host: &str, port: u16, password: String) {
+    start_client_race(host, port, password, 0);
+}
+
+pub fn start_client_race(host: &str, port: u16, password: String, race: u32) {
+    if let Ok(mut g) = ACTIVE_CLIENT.lock() {
+        if let Some(old) = g.take() {
+            old.stop();
+        }
+    }
+    let shared = start_client_instance(host, port, &password, race, sync_root());
+    if let Ok(mut g) = ACTIVE_CLIENT.lock() {
+        *g = Some(shared);
+    }
 }
 
 pub fn stop_client() {
-    CLIENT_GEN.fetch_add(1, Ordering::SeqCst);
-    CLIENT_RUNNING.store(0, Ordering::SeqCst);
-    CLIENT_CONNECTED.store(0, Ordering::SeqCst);
+    if let Ok(mut g) = ACTIVE_CLIENT.lock() {
+        if let Some(c) = g.take() {
+            c.stop();
+        }
+    }
 }
 
 pub fn stop_all() {
@@ -529,22 +910,71 @@ fn env_forced() -> u32 {
     ENV_FORCED.load(Ordering::SeqCst)
 }
 
-fn apply_request(action: &str, host: &str, port_text: &str, pass: &str) {
-    let port: u16 = port_text.trim().parse::<u16>().ok().filter(|&p| p != 0).unwrap_or(DEFAULT_PORT);
+fn apply_request(req: &Request) {
+    let port: u16 = req.port.trim().parse::<u16>().ok().filter(|&p| p != 0).unwrap_or(DEFAULT_PORT);
     let forced = env_forced() != 4;
-    if action.eq_ignore_ascii_case("join") {
+    if req.action.eq_ignore_ascii_case("join") {
         if !forced {
             let _ = crate::metamap::metamap_sync_set_role(2);
         }
-        log(&format!("request join host={} port={} forced={}", host, port, forced));
-        start_client(host, port, pass.to_string());
-    } else if action.eq_ignore_ascii_case("host") {
+        log(&format!("request join host={} port={} forced={} race={}", req.host, port, forced, req.race));
+        start_client_race(&req.host, port, req.pass.clone(), req.race);
+    } else if req.action.eq_ignore_ascii_case("host") {
         if !forced {
             let _ = crate::metamap::metamap_sync_set_role(1);
         }
         log(&format!("request host port={} forced={}", port, forced));
-        start_host(port, pass.to_string());
+        start_host(port, req.pass.clone());
     }
+}
+
+fn world_tick() {
+    let dir = sync_root();
+    let pending = dir.join("world_pending.txt");
+    if !pending.exists() {
+        return;
+    }
+    let active = match ACTIVE_CLIENT.lock() {
+        Ok(g) => g.clone(),
+        Err(_) => None,
+    };
+    let world_active = HOST_RUNNING.load(Ordering::SeqCst) != 0 || active.as_ref().map(|c| c.has_world.load(Ordering::SeqCst)).unwrap_or(false);
+    if !world_active {
+        return;
+    }
+    if !crate::metamap::has_backend() {
+        return;
+    }
+    let text = match std::fs::read_to_string(&pending) {
+        Ok(t) => t,
+        Err(_) => return,
+    };
+    let delta = match world::parse_delta(&text) {
+        Some(d) => d,
+        None => return,
+    };
+    let mut cmp = match crate::metamap::metamap_capture() {
+        Some(b) => b,
+        None => return,
+    };
+    if world::apply_delta_to_cmp(&mut cmp, &delta).is_err() {
+        log(&format!("world: delta apply failed base={} version={}", delta.base, delta.version));
+        return;
+    }
+    let ok = crate::metamap::metamap_apply_now(&cmp);
+    let meta = format!(
+        "version={}\nbase={}\nchanges={}\nok={}\ntime_ms={}\n",
+        delta.version,
+        delta.base,
+        delta.changes.len(),
+        ok as u8,
+        now_ms()
+    );
+    let _ = world::write_atomic(&dir.join("world_applied.meta"), meta.as_bytes());
+    if ok {
+        let _ = std::fs::remove_file(&pending);
+    }
+    log(&format!("world: applied local delta base={} version={} changes={} ok={}", delta.base, delta.version, delta.changes.len(), ok));
 }
 
 pub fn syncnet_tick() {
@@ -559,8 +989,8 @@ pub fn syncnet_tick() {
             if *last != body {
                 *last = body.clone();
                 drop(last);
-                if let Some((action, host, port, pass)) = parse_request(&body) {
-                    apply_request(&action, &host, &port, &pass);
+                if let Some(r) = parse_request(&body) {
+                    apply_request(&r);
                 }
             }
         }
@@ -570,6 +1000,7 @@ pub fn syncnet_tick() {
             }
         }
     }
+    world_tick();
     if HOST_RUNNING.load(Ordering::SeqCst) != 0 && n % 45 == 0 {
         let dir = sync_root();
         if !dir.join("host_snapshot.meta").exists() {
@@ -582,17 +1013,32 @@ pub fn syncnet_tick() {
 }
 
 pub fn syncnet_status() -> String {
+    let active = match ACTIVE_CLIENT.lock() {
+        Ok(g) => g.clone(),
+        Err(_) => None,
+    };
+    let hw = host_world_snapshot();
+    let (world_version, world_applied) = match &active {
+        Some(c) => (c.world_version().unwrap_or(0), c.world_applied.load(Ordering::SeqCst)),
+        None => (0, 0),
+    };
     format!(
-        "host_running={} clients={} server_last_seq={}\nclient_running={} connected={} denied={} last_seq={} applied={} reconnects={}\nroot={}\n",
+        "host_running={} clients={} server_last_seq={} world={} world_version={} deltas={} rejects={}\nclient_running={} connected={} denied={} last_seq={} applied={} reconnects={} world_version={} world_applied={}\nroot={}\n",
         HOST_RUNNING.load(Ordering::SeqCst),
         SERVER_CLIENTS.load(Ordering::SeqCst),
         SERVER_LAST_SEQ.load(Ordering::SeqCst),
-        CLIENT_RUNNING.load(Ordering::SeqCst),
-        CLIENT_CONNECTED.load(Ordering::SeqCst),
-        CLIENT_DENIED.load(Ordering::SeqCst),
-        CLIENT_LAST_SEQ.load(Ordering::SeqCst),
-        CLIENT_APPLIED.load(Ordering::SeqCst),
-        CLIENT_RECONNECTS.load(Ordering::SeqCst),
+        hw.is_some() as u8,
+        hw.as_ref().map(|w| w.version).unwrap_or(0),
+        SERVER_WORLD_DELTAS.load(Ordering::SeqCst),
+        SERVER_WORLD_REJECTS.load(Ordering::SeqCst),
+        active.is_some() as u8,
+        active.as_ref().map(|c| c.connected.load(Ordering::SeqCst)).unwrap_or(0),
+        active.as_ref().map(|c| c.denied.load(Ordering::SeqCst)).unwrap_or(0),
+        active.as_ref().map(|c| c.last_seq.load(Ordering::SeqCst)).unwrap_or(0),
+        active.as_ref().map(|c| c.applied.load(Ordering::SeqCst)).unwrap_or(0),
+        active.as_ref().map(|c| c.reconnects.load(Ordering::SeqCst)).unwrap_or(0),
+        world_version,
+        world_applied,
         sync_root().display()
     )
 }
@@ -635,6 +1081,38 @@ pub extern "C" fn syncnet_client_export(host: *const u8, port: u32, password: *c
 }
 
 #[no_mangle]
+pub extern "C" fn syncnet_client_race_export(host: *const u8, port: u32, password: *const u8, race: u32) -> i32 {
+    if host.is_null() || password.is_null() {
+        return 0;
+    }
+    let h = unsafe { std::ffi::CStr::from_ptr(host as *const i8) };
+    let p = unsafe { std::ffi::CStr::from_ptr(password as *const i8) };
+    start_client_race(h.to_str().unwrap_or(""), port as u16, p.to_str().unwrap_or("").to_string(), race);
+    1
+}
+
+#[no_mangle]
+pub extern "C" fn syncnet_submit_delta_export(terr: u32, owner: u32, flag: u32) -> i32 {
+    let active = match ACTIVE_CLIENT.lock() {
+        Ok(g) => g.clone(),
+        Err(_) => None,
+    };
+    let c = match active {
+        Some(c) => c,
+        None => return 0,
+    };
+    let base = match c.world_version() {
+        Some(v) => v,
+        None => return 0,
+    };
+    if client_submit_delta(&c, base, &[(terr, owner, flag)]) {
+        1
+    } else {
+        0
+    }
+}
+
+#[no_mangle]
 pub extern "C" fn syncnet_stop_export() -> i32 {
     stop_all();
     1
@@ -643,6 +1121,8 @@ pub extern "C" fn syncnet_stop_export() -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    static TEST_LOCK: Mutex<()> = Mutex::new(());
 
     fn free_port() -> u16 {
         let l = TcpListener::bind(("127.0.0.1", 0)).unwrap();
@@ -676,7 +1156,7 @@ mod tests {
             if f() {
                 return true;
             }
-            std::thread::sleep(Duration::from_millis(50));
+            std::thread::sleep(Duration::from_millis(40));
         }
         false
     }
@@ -692,40 +1172,130 @@ mod tests {
         }
     }
 
-    #[test]
-    fn syncnet_roundtrip() {
-        let dir = std::env::temp_dir().join(format!("krns_syncnet_test_{}", std::process::id()));
+    fn temp_root(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("krns_syncnet_{}_{}", tag, std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn syncnet_roundtrip() {
+        let _guard = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = temp_root("mode1");
         std::env::set_var("KRONUS_SYNC_DIR", &dir);
         let s1 = load_or_fake(r"D:\Dev\AgentWork\scratch\dow-coop\A2_patched.cmp", 1);
         let s2 = load_or_fake(r"D:\Dev\AgentWork\scratch\dow-coop\A2_live3.cmp", 2);
         let s3 = load_or_fake(r"D:\Dev\AgentWork\scratch\dow-coop\A7_ss_new.cmp", 3);
         write_snap(&dir, 1, 5, &s1);
+        write_snap(&dir, 1, 5, &s1);
         let port = free_port();
-        start_host(port, "secret".to_string());
+        start_host_at(port, "secret".to_string(), dir.clone());
         std::thread::sleep(Duration::from_millis(300));
 
-        start_client("127.0.0.1", port, "wrong".to_string());
-        assert!(wait_for(4000, || CLIENT_DENIED.load(Ordering::SeqCst) >= 1), "wrong password must be denied");
+        let bad = start_client_instance("127.0.0.1", port, "wrong", 0, dir.clone());
+        assert!(wait_for(4000, || bad.denied.load(Ordering::SeqCst) >= 1), "wrong password must be denied");
         assert!(!dir.join("incoming.cmp").exists(), "no incoming on denied");
-        assert_eq!(CLIENT_LAST_SEQ.load(Ordering::SeqCst), 0);
+        assert_eq!(bad.last_seq.load(Ordering::SeqCst), 0);
+        bad.stop();
 
-        start_client("127.0.0.1", port, "secret".to_string());
-        assert!(wait_for(5000, || CLIENT_LAST_SEQ.load(Ordering::SeqCst) == 1), "seq 1 received");
+        let c = start_client_instance("127.0.0.1", port, "secret", 0, dir.clone());
+        assert!(wait_for(5000, || c.last_seq.load(Ordering::SeqCst) == 1), "seq 1 received");
         assert_eq!(std::fs::read(dir.join("incoming.cmp")).unwrap(), s1);
 
         write_snap(&dir, 2, 6, &s2);
-        assert!(wait_for(5000, || CLIENT_LAST_SEQ.load(Ordering::SeqCst) == 2), "seq 2 received");
+        assert!(wait_for(5000, || c.last_seq.load(Ordering::SeqCst) == 2), "seq 2 received");
         assert_eq!(std::fs::read(dir.join("incoming.cmp")).unwrap(), s2);
+        assert!(c.world_version().is_none(), "mode 1 must not produce world state");
 
         stop_host();
         std::thread::sleep(Duration::from_millis(200));
         write_snap(&dir, 3, 7, &s3);
-        start_host(port, "secret".to_string());
-        assert!(wait_for(8000, || CLIENT_LAST_SEQ.load(Ordering::SeqCst) == 3), "seq 3 after reconnect");
+        start_host_at(port, "secret".to_string(), dir.clone());
+        assert!(wait_for(8000, || c.last_seq.load(Ordering::SeqCst) == 3), "seq 3 after reconnect");
         assert_eq!(std::fs::read(dir.join("incoming.cmp")).unwrap(), s3);
-        assert!(CLIENT_APPLIED.load(Ordering::SeqCst) >= 3);
+        assert!(c.applied.load(Ordering::SeqCst) >= 3);
+        c.stop();
+        stop_all();
+        println!("{}", syncnet_status());
+    }
+
+    #[test]
+    fn syncnet_mode2_world_delta() {
+        let _guard = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let root = temp_root("mode2");
+        let host_dir = root.join("host");
+        std::fs::create_dir_all(&host_dir).unwrap();
+        std::env::set_var("KRONUS_SYNC_DIR", &root);
+        let cmp = load_or_fake(r"D:\Dev\AgentWork\scratch\dow-coop\A2_patched.cmp", 7);
+        let base_world = match World::from_cmp(&cmp, 0) {
+            Some(w) => w,
+            None => World { version: 0, owners: (0..25u32).map(|i| 1 + i % 5).collect(), flags: (0..25u32).map(|i| if i == 0 { 10 } else { 3 }).collect() },
+        };
+        std::fs::write(host_dir.join("world.cmp"), &cmp).unwrap();
+        let n = base_world.len();
+        let port = free_port();
+        start_host_at(port, "pw2".to_string(), host_dir.clone());
+        std::thread::sleep(Duration::from_millis(250));
+        assert_eq!(host_world_snapshot().unwrap().version, 0);
+
+        let race_a = base_world.owners[0];
+        let race_b = match base_world.owners.iter().find(|&&o| o != race_a) {
+            Some(&o) => o,
+            None => 2,
+        };
+        assert_ne!(race_a, race_b);
+        let target = 2usize.min(n - 1);
+        let other = (3usize).min(n - 1);
+        let c1 = start_client_instance("127.0.0.1", port, "pw2", race_a, root.join("c1"));
+        let c2 = start_client_instance("127.0.0.1", port, "pw2", race_b, root.join("c2"));
+        assert!(wait_for(5000, || c1.owners() == Some(base_world.owners.clone()) && c2.owners() == Some(base_world.owners.clone())), "both clients get full world");
+        assert_eq!(c1.world_version(), Some(0));
+        assert_eq!(c2.world_version(), Some(0));
+
+        let changes = vec![(target as u32, race_a, FLAG_KEEP), (other as u32, race_a, 7u32)];
+        assert!(client_submit_delta(&c1, 0, &changes), "submit from c1");
+        assert!(wait_for(5000, || {
+            let ok = |c: &Arc<ClientShared>| {
+                c.world_snapshot()
+                    .map(|w| w.version == 1 && w.owners[target] == race_a && w.owners[other] == race_a && w.flags[other] == 7 && w.flags[target] == base_world.flags[target])
+                    .unwrap_or(false)
+            };
+            ok(&c1) && ok(&c2)
+        }), "both clients apply delta from c1");
+        assert_eq!(host_world_snapshot().unwrap().version, 1);
+        assert_eq!(c1.owners(), c2.owners());
+        assert_eq!(host_world_snapshot().unwrap().owners, c1.owners().unwrap());
+        assert_eq!(host_world_counters(), (1, 0));
+
+        assert!(client_submit_delta(&c2, 0, &[(other as u32, race_b, FLAG_KEEP)]), "stale base submit");
+        assert!(wait_for(4000, || host_world_counters().1 == 1), "stale version rejected");
+        assert_eq!(host_world_snapshot().unwrap().version, 1);
+        assert_eq!(c1.owners().unwrap()[other], race_a);
+        assert_eq!(c2.owners().unwrap()[other], race_a);
+
+        assert!(client_submit_delta(&c2, 1, &[(other as u32, race_a, FLAG_KEEP)]), "wrong writer submit");
+        assert!(wait_for(4000, || host_world_counters().1 == 2), "foreign owner rejected");
+        assert_eq!(host_world_snapshot().unwrap().version, 1);
+        assert_eq!(c1.world_version(), Some(1));
+        assert_eq!(c2.world_version(), Some(1));
+
+        assert!(client_submit_delta(&c2, 1, &[(other as u32, race_b, FLAG_KEEP)]), "valid submit from c2");
+        assert!(wait_for(5000, || c1.world_version() == Some(2) && c2.world_version() == Some(2)), "delta from c2 applied by both");
+        assert_eq!(c1.owners(), c2.owners());
+        assert_eq!(c1.owners().unwrap()[other], race_b);
+        assert_eq!(host_world_snapshot().unwrap().version, 2);
+        assert_eq!(host_world_counters(), (2, 2));
+
+        let c3 = start_client_instance("127.0.0.1", port, "pw2", 4, root.join("c3"));
+        assert!(wait_for(5000, || c3.world_version() == Some(2)), "late client gets full world");
+        assert_eq!(c3.owners(), c1.owners());
+        let txt = std::fs::read_to_string(host_dir.join("world_state.txt")).unwrap();
+        assert_eq!(world::parse_world(&txt).unwrap().version, 2);
+
+        c1.stop();
+        c2.stop();
+        c3.stop();
         stop_all();
         println!("{}", syncnet_status());
     }
