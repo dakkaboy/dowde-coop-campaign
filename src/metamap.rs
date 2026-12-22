@@ -727,6 +727,7 @@ fn tick_body() {
         return;
     }
     process_pending_result();
+    check_victory_auto();
     apply_pending();
     let n = POLL_TICK.fetch_add(1, Ordering::Relaxed);
     if n % 12 == 0 {
@@ -1451,6 +1452,39 @@ static ATTACK_CTX: Mutex<Option<(i32, u32)>> = Mutex::new(None);
 static ATTACK_DONE: AtomicBool = AtomicBool::new(false);
 static PENDING_RESULT: Mutex<Option<(u32, bool)>> = Mutex::new(None);
 static CAPTURE_PATH: Mutex<Option<PathBuf>> = Mutex::new(None);
+static VICTORY_ACTIVE: AtomicBool = AtomicBool::new(false);
+static VICTORY_TICKS: AtomicU32 = AtomicU32::new(0);
+
+extern "system" fn w40k_on_victory() {
+    if ATTACK_CTX.lock().map(|g| g.is_some()).unwrap_or(false) {
+        VICTORY_TICKS.store(0, Ordering::SeqCst);
+        VICTORY_ACTIVE.store(true, Ordering::SeqCst);
+    }
+}
+
+fn check_victory_auto() {
+    if !VICTORY_ACTIVE.load(Ordering::SeqCst) {
+        return;
+    }
+    let n = VICTORY_TICKS.fetch_add(1, Ordering::Relaxed) + 1;
+    if n < 45 {
+        return;
+    }
+    if !VICTORY_ACTIVE.swap(false, Ordering::SeqCst) {
+        return;
+    }
+    let base = w40k_base();
+    if base == 0 {
+        return;
+    }
+    if !attack_pending() {
+        return;
+    }
+    log_line("auto-continue: victory screen, invoking continue handler");
+    let f: extern "system" fn(usize) = unsafe { std::mem::transmute(base + 0xca6b30) };
+    unsafe { f(0) };
+    log_line("auto-continue: continue handler returned");
+}
 
 fn active_mod_name() -> Option<String> {
     let mut it = std::env::args().skip(1);
@@ -1546,14 +1580,20 @@ fn scenario_territory(scenario: &str) -> i32 {
     }
 }
 
+pub fn attack_pending() -> bool {
+    ATTACK_CTX.lock().map(|g| g.is_some()).unwrap_or(false)
+}
+
 pub fn campaign_attack_begin(scenario: &str) -> Option<(i32, u32)> {
     ATTACK_DONE.store(false, Ordering::SeqCst);
     let mut race: u32 = 0xFFFF_FFFF;
     let mut terr: i32 = -1;
+    let mut state_ptr: usize = 0;
     if let Some((Backend::Dxp2, _base, holder)) = campaign_backend() {
         unsafe {
             let state = *(holder as *const usize).add(1);
             if state != 0 {
+                state_ptr = state;
                 race = *(state as *const u32).add(0x14 / 4);
                 let begin = read_u64(state + 0x108);
                 let end = read_u64(state + 0x110);
@@ -1579,6 +1619,28 @@ pub fn campaign_attack_begin(scenario: &str) -> Option<(i32, u32)> {
             *g = None;
         }
         return None;
+    }
+    if state_ptr != 0 {
+        unsafe {
+            let begin = read_u64(state_ptr + 0x108);
+            let end = read_u64(state_ptr + 0x110);
+            let n = if end > begin { ((end - begin) / 8) as i32 } else { 0 };
+            if terr < n {
+                let rec = read_u64(begin + terr as usize * 8);
+                if rec != 0 {
+                    let owner = *(rec as *const u32);
+                    let flag = *(rec as *const u32).add(1);
+                    *(state_ptr as *mut i32).add(0x128 / 4) = terr;
+                    *(state_ptr as *mut i32).add(0x12c / 4) = -1;
+                    *(state_ptr as *mut u32).add(0x130 / 4) = flag;
+                    *(state_ptr as *mut u32).add(0x134 / 4) = 0;
+                    *(state_ptr as *mut u32).add(0x50 / 4) = race;
+                    *(state_ptr as *mut u32).add(0x54 / 4) = owner;
+                    *(state_ptr as *mut i32).add(0x58 / 4) = -1;
+                    log_line(&format!("attack ctx: state attack fields set terr={} owner={} flag={}", terr, owner, flag));
+                }
+            }
+        }
     }
     if let Ok(mut g) = ATTACK_CTX.lock() {
         *g = Some((terr, race));
@@ -1662,18 +1724,28 @@ fn apply_battle_result(win: bool, terr: i32, race: u32) {
                         *(state as *mut u8).add(0x40) = 1;
                         log_line(&format!("battle result: in-memory capture terr={} -> race={}", terr, race));
                     }
+                    let saved: [(usize, u32); 7] = [
+                        (0x128, *(state as *const u32).add(0x128 / 4)),
+                        (0x12c, *(state as *const u32).add(0x12c / 4)),
+                        (0x130, *(state as *const u32).add(0x130 / 4)),
+                        (0x134, *(state as *const u32).add(0x134 / 4)),
+                        (0x58, *(state as *const u32).add(0x58 / 4)),
+                        (0x50, *(state as *const u32).add(0x50 / 4)),
+                        (0x54, *(state as *const u32).add(0x54 / 4)),
+                    ];
+                    *(state as *mut u32).add(0x128 / 4) = 0xFFFF_FFFF;
+                    *(state as *mut u32).add(0x12c / 4) = 0xFFFF_FFFF;
+                    *(state as *mut u32).add(0x130 / 4) = 0;
+                    *(state as *mut u32).add(0x134 / 4) = 0;
+                    *(state as *mut u32).add(0x58 / 4) = 0xFFFF_FFFF;
+                    *(state as *mut u32).add(0x50 / 4) = 0xFFFF_FFFF;
+                    *(state as *mut u32).add(0x54 / 4) = 0xFFFF_FFFF;
+                    bytes = metamap_capture();
+                    for (off, val) in saved {
+                        *(state as *mut u32).add(off / 4) = val;
+                    }
                 }
-                *(state as *mut i32).add(0x128 / 4) = -1;
-                *(state as *mut i32).add(0x12c / 4) = -1;
-                *(state as *mut u32).add(0x130 / 4) = 0;
-                *(state as *mut u32).add(0x134 / 4) = 0;
-                *(state as *mut i32).add(0x58 / 4) = -1;
-                *(state as *mut u32).add(0x50 / 4) = 0xFFFF_FFFF;
-                *(state as *mut u32).add(0x54 / 4) = 0xFFFF_FFFF;
             }
-        }
-        if win {
-            bytes = metamap_capture();
         }
     }
     persist_result(win, terr, race, bytes);
@@ -1771,12 +1843,14 @@ pub fn ensure_result_hooks() -> (bool, bool) {
     }
     let a = unsafe { hook_dxp2(base, DXP2_SET_TEAM_WIN, 15, dxp2_on_win as usize, "win") };
     let b = unsafe { hook_dxp2(base, DXP2_SET_PLAYER_LOSE, 15, dxp2_on_lose as usize, "lose") };
+    let w = w40k_base();
+    let v = if w != 0 { unsafe { hook_dxp2(w, 0xca83e0, 15, w40k_on_victory as usize, "victory") } } else { false };
     if a && b {
         RESULT_HOOKS.store(true, Ordering::SeqCst);
-        log_line(&format!("result hooks: installed win=1 lose=1 base={:x}", base));
+        log_line(&format!("result hooks: installed win=1 lose=1 victory={} base={:x}", v, base));
     } else if a || b {
         RESULT_HOOKS.store(true, Ordering::SeqCst);
-        log_line(&format!("result hooks: partial win={} lose={} base={:x}", a, b, base));
+        log_line(&format!("result hooks: partial win={} lose={} victory={} base={:x}", a, b, v, base));
     }
     (a, b)
 }

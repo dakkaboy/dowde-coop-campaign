@@ -198,6 +198,7 @@ extern "system" fn campaign_start_hook(app: usize) {
             ));
             let ctx = crate::metamap::campaign_attack_begin(&scen);
             log(&format!("campaign attack ctx: {:?}", ctx));
+            *((gs + 0x1e12) as *mut u8) = 1;
             if let Ok(mut p) = PENDING_CAMPAIGN.lock() {
                 *p = Some(mpname);
             }
@@ -724,6 +725,9 @@ unsafe fn tick() {
                     if nslots >= 2 && scen_key.starts_with("coop_stronghold") {
                         set_slot_ai(w40k, app, nslots - 1, "AI Defender", defender_race(&scen_key));
                         log(&format!("host: stronghold map, slot{} converted from remote human to AI ({})", nslots - 1, defender_race(&scen_key)));
+                    }
+                    if crate::metamap::attack_pending() && gs2 != 0 {
+                        *((gs2 + 0x1e12) as *mut u8) = 1;
                     }
                     call1(w40k + 0xbd6be0, app);
                     log("host: called sub_140bd6be0(app) to start app");
