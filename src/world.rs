@@ -112,6 +112,23 @@ pub fn world_delta(prev_owners: &[u32], prev_flags: &[u32], cur_owners: &[u32], 
     out
 }
 
+pub fn local_delta(local_owners: &[u32], local_flags: &[u32], world: &World, race: u32) -> Vec<(u32, u32, u32)> {
+    if race == 0 || local_owners.len() != world.owners.len() || local_flags.len() != world.flags.len() {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    for t in 0..local_owners.len() {
+        if local_owners[t] == race && (world.owners[t] != race || world.flags[t] != local_flags[t]) {
+            out.push((t as u32, race, local_flags[t]));
+        }
+    }
+    out
+}
+
+pub fn list_text(v: &[u32]) -> String {
+    join_u32(v)
+}
+
 pub fn arbitrate(world: &mut World, base: u32, race: u32, changes: &[(u32, u32, u32)]) -> Result<WorldDelta, Reject> {
     if race == 0 {
         return Err(Reject::NoWriter);
@@ -371,6 +388,23 @@ mod tests {
         assert_eq!(parse_world(&format_world(&w)).unwrap(), w);
         let wp = encode_world_payload(&w.owners, &w.flags);
         assert_eq!(decode_world_payload(&wp).unwrap(), (w.owners.clone(), w.flags.clone()));
+    }
+
+    #[test]
+    fn local_delta_only_own_race() {
+        let world = World { version: 3, owners: vec![1, 2, 3, 2, 5], flags: vec![10, 4, 3, 6, 7] };
+        assert!(local_delta(&world.owners, &world.flags, &world, 3).is_empty());
+        let lo = vec![1, 3, 3, 2, 5];
+        let lf = vec![10, 9, 3, 6, 7];
+        assert_eq!(local_delta(&lo, &lf, &world, 3), vec![(1u32, 3u32, 9u32)]);
+        assert_eq!(local_delta(&lo, &lf, &world, 2), vec![]);
+        let lo2 = vec![1, 2, 3, 2, 4];
+        let lf2 = vec![10, 4, 3, 6, 7];
+        assert_eq!(local_delta(&lo2, &lf2, &world, 4), vec![(4u32, 4u32, 7u32)]);
+        let lf3 = vec![10, 4, 3, 6, 8];
+        assert_eq!(local_delta(&world.owners, &lf3, &world, 5), vec![(4u32, 5u32, 8u32)]);
+        assert!(local_delta(&lo, &lf, &world, 0).is_empty());
+        assert!(local_delta(&lo[..3], &lf[..3], &world, 3).is_empty());
     }
 
     #[test]

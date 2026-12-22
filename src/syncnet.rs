@@ -26,7 +26,10 @@ static SERVER_LAST_SEQ: AtomicU32 = AtomicU32::new(0);
 static SERVER_WORLD_DELTAS: AtomicU32 = AtomicU32::new(0);
 static SERVER_WORLD_REJECTS: AtomicU32 = AtomicU32::new(0);
 static SERVER_LAST_WORLD: AtomicU32 = AtomicU32::new(0);
+static HOST_RACE: AtomicU32 = AtomicU32::new(0);
 static NEXT_CONN: AtomicU64 = AtomicU64::new(1);
+static LAST_SUBMIT: Mutex<Option<(u32, Vec<(u32, u32, u32)>)>> = Mutex::new(None);
+static AUTOGEN: AtomicBool = AtomicBool::new(true);
 static TICKS: AtomicU32 = AtomicU32::new(0);
 static LAST_BODY: Mutex<String> = Mutex::new(String::new());
 static ENV_FORCED: AtomicU32 = AtomicU32::new(0);
@@ -529,6 +532,10 @@ pub fn start_host_at(port: u16, password: String, dir: PathBuf) {
     SERVER_CLIENTS.store(0, Ordering::SeqCst);
     SERVER_WORLD_DELTAS.store(0, Ordering::SeqCst);
     SERVER_WORLD_REJECTS.store(0, Ordering::SeqCst);
+    HOST_RACE.store(0, Ordering::SeqCst);
+    if let Ok(mut g) = LAST_SUBMIT.lock() {
+        *g = None;
+    }
     SERVER_LAST_WORLD.store(world.as_ref().map(|w| w.version).unwrap_or(0), Ordering::SeqCst);
     log(&format!(
         "start_host port={} password_len={} world={} version={} n={}",
@@ -575,7 +582,7 @@ pub struct ClientShared {
     denied: AtomicU32,
     reconnects: AtomicU32,
     world_applied: AtomicU32,
-    race: u32,
+    race: AtomicU32,
     dir: PathBuf,
     conn: Mutex<Option<TcpStream>>,
 }
@@ -592,7 +599,7 @@ impl ClientShared {
             denied: AtomicU32::new(0),
             reconnects: AtomicU32::new(0),
             world_applied: AtomicU32::new(0),
-            race,
+            race: AtomicU32::new(race),
             dir,
             conn: Mutex::new(None),
         }
@@ -617,6 +624,30 @@ impl ClientShared {
     pub fn world_version(&self) -> Option<u32> {
         self.world_snapshot().map(|w| w.version)
     }
+
+    pub fn race(&self) -> u32 {
+        self.race.load(Ordering::SeqCst)
+    }
+}
+
+fn send_client_line(shared: &ClientShared, line: &str) -> bool {
+    match shared.conn.lock() {
+        Ok(g) => match g.as_ref() {
+            Some(s) => match s.try_clone() {
+                Ok(mut c) => c.write_all(line.as_bytes()).is_ok(),
+                Err(_) => false,
+            },
+            None => false,
+        },
+        Err(_) => false,
+    }
+}
+
+pub fn client_set_race(shared: &Arc<ClientShared>, race: u32) -> bool {
+    if race == 0 || shared.race.swap(race, Ordering::SeqCst) == race {
+        return false;
+    }
+    send_client_line(shared, &format!("IDENT {}\n", race))
 }
 
 pub fn client_submit_delta(shared: &Arc<ClientShared>, base: u32, changes: &[(u32, u32, u32)]) -> bool {
@@ -632,19 +663,7 @@ pub fn client_submit_delta(shared: &Arc<ClientShared>, base: u32, changes: &[(u3
         }
     }
     line.push('\n');
-    match shared.conn.lock() {
-        Ok(g) => match g.as_ref() {
-            Some(s) => {
-                let mut s2 = match s.try_clone() {
-                    Ok(c) => c,
-                    Err(_) => return false,
-                };
-                s2.write_all(line.as_bytes()).is_ok()
-            }
-            None => false,
-        },
-        Err(_) => false,
-    }
+    send_client_line(shared, &line)
 }
 
 fn run_client_session(shared: &Arc<ClientShared>, mut stream: TcpStream) -> bool {
@@ -812,7 +831,8 @@ fn client_thread(shared: Arc<ClientShared>, host: String, port: u16, password: S
                         shared.connected.store(1, Ordering::SeqCst);
                         first_fail = true;
                         backoff = Duration::from_millis(300);
-                        log(&format!("client: connected to {} [{}] race={}", target, l, shared.race));
+                        let race = shared.race.load(Ordering::SeqCst);
+                        log(&format!("client: connected to {} [{}] race={}", target, l, race));
                         match stream.try_clone() {
                             Ok(c) => {
                                 if let Ok(mut g) = shared.conn.lock() {
@@ -821,8 +841,8 @@ fn client_thread(shared: Arc<ClientShared>, host: String, port: u16, password: S
                             }
                             Err(_) => {}
                         }
-                        if shared.race != 0 {
-                            let _ = stream.write_all(format!("IDENT {}\n", shared.race).as_bytes());
+                        if race != 0 {
+                            let _ = stream.write_all(format!("IDENT {}\n", race).as_bytes());
                         }
                         let _ = run_client_session(&shared, stream);
                         shared.connected.store(0, Ordering::SeqCst);
@@ -877,6 +897,9 @@ pub fn start_client_race(host: &str, port: u16, password: String, race: u32) {
             old.stop();
         }
     }
+    if let Ok(mut g) = LAST_SUBMIT.lock() {
+        *g = None;
+    }
     let shared = start_client_instance(host, port, &password, race, sync_root());
     if let Ok(mut g) = ACTIVE_CLIENT.lock() {
         *g = Some(shared);
@@ -923,8 +946,9 @@ fn apply_request(req: &Request) {
         if !forced {
             let _ = crate::metamap::metamap_sync_set_role(1);
         }
-        log(&format!("request host port={} forced={}", port, forced));
+        log(&format!("request host port={} forced={} race={}", port, forced, req.race));
         start_host(port, req.pass.clone());
+        HOST_RACE.store(req.race, Ordering::SeqCst);
     }
 }
 
@@ -938,8 +962,9 @@ fn world_tick() {
         Ok(g) => g.clone(),
         Err(_) => None,
     };
-    let world_active = HOST_RUNNING.load(Ordering::SeqCst) != 0 || active.as_ref().map(|c| c.has_world.load(Ordering::SeqCst)).unwrap_or(false);
-    if !world_active {
+    let host_has_world = HOST_RUNNING.load(Ordering::SeqCst) != 0 && host_world_snapshot().is_some();
+    let client_has_world = active.as_ref().map(|c| c.has_world.load(Ordering::SeqCst)).unwrap_or(false);
+    if !host_has_world && !client_has_world {
         return;
     }
     if !crate::metamap::has_backend() {
@@ -962,19 +987,138 @@ fn world_tick() {
         return;
     }
     let ok = crate::metamap::metamap_apply_now(&cmp);
-    let meta = format!(
-        "version={}\nbase={}\nchanges={}\nok={}\ntime_ms={}\n",
+    let owners_text = crate::metamap::territory_owners(&cmp).map(|v| world::list_text(&v)).unwrap_or_default();
+    let flags_text = crate::metamap::territory_flags(&cmp).map(|v| world::list_text(&v)).unwrap_or_default();
+    let mut meta = format!(
+        "version={}\nbase={}\nchanges={}\nok={}\nowners={}\nflags={}\n",
         delta.version,
         delta.base,
         delta.changes.len(),
         ok as u8,
-        now_ms()
+        owners_text,
+        flags_text
     );
+    if ok {
+        if let Some(c2) = crate::metamap::metamap_capture() {
+            let vo = crate::metamap::territory_owners(&c2).map(|v| world::list_text(&v)).unwrap_or_default();
+            let vf = crate::metamap::territory_flags(&c2).map(|v| world::list_text(&v)).unwrap_or_default();
+            meta.push_str(&format!("verify_owners={}\nverify_flags={}\n", vo, vf));
+        }
+    }
+    meta.push_str(&format!("time_ms={}\n", now_ms()));
     let _ = world::write_atomic(&dir.join("world_applied.meta"), meta.as_bytes());
     if ok {
         let _ = std::fs::remove_file(&pending);
     }
     log(&format!("world: applied local delta base={} version={} changes={} ok={}", delta.base, delta.version, delta.changes.len(), ok));
+}
+
+fn autogen_tick() {
+    if !AUTOGEN.load(Ordering::SeqCst) {
+        return;
+    }
+    let host_on = HOST_RUNNING.load(Ordering::SeqCst) != 0;
+    let active = match ACTIVE_CLIENT.lock() {
+        Ok(g) => g.clone(),
+        Err(_) => None,
+    };
+    if let Some(c) = active.as_ref() {
+        if c.connected.load(Ordering::SeqCst) != 0 && c.race.load(Ordering::SeqCst) == 0 && crate::metamap::has_backend() {
+            if let Some(r) = crate::metamap::local_race() {
+                if client_set_race(c, r) {
+                    log(&format!("client: race detected from campaign: {}", r));
+                }
+            }
+        }
+    }
+    let host_world = if host_on { host_world_snapshot() } else { None };
+    let client_ready = active
+        .as_ref()
+        .map(|c| c.connected.load(Ordering::SeqCst) != 0 && c.has_world.load(Ordering::SeqCst))
+        .unwrap_or(false);
+    if host_world.is_none() && !client_ready {
+        return;
+    }
+    if !crate::metamap::has_backend() {
+        return;
+    }
+    let dir = sync_root();
+    if dir.join("world_pending.txt").exists() {
+        return;
+    }
+    let cmp = match crate::metamap::metamap_capture() {
+        Some(b) => b,
+        None => return,
+    };
+    let lo = match crate::metamap::territory_owners(&cmp) {
+        Some(v) => v,
+        None => return,
+    };
+    let lf = match crate::metamap::territory_flags(&cmp) {
+        Some(v) => v,
+        None => return,
+    };
+    if let Some(world) = host_world {
+        let mut race = HOST_RACE.load(Ordering::SeqCst);
+        if race == 0 {
+            if let Some(r) = crate::metamap::local_race() {
+                HOST_RACE.store(r, Ordering::SeqCst);
+                race = r;
+                log(&format!("host: race detected from campaign: {}", r));
+            }
+        }
+        if race == 0 {
+            return;
+        }
+        let changes = world::local_delta(&lo, &lf, &world, race);
+        if changes.is_empty() {
+            return;
+        }
+        match submit_world_delta(race, world.version, &changes) {
+            Ok(d) => {
+                let _ = std::fs::remove_file(dir.join("world_pending.txt"));
+                log(&format!("host: local delta accepted base={} version={} changes={}", d.base, d.version, d.changes.len()));
+            }
+            Err(e) => log(&format!("host: local delta rejected reason={} changes={}", e.tag(), changes.len())),
+        }
+    } else if let Some(c) = active {
+        if !client_ready {
+            return;
+        }
+        let mut race = c.race.load(Ordering::SeqCst);
+        if race == 0 {
+            if let Some(r) = crate::metamap::local_race() {
+                if client_set_race(&c, r) {
+                    log(&format!("client: race detected from campaign: {}", r));
+                    race = r;
+                }
+            }
+        }
+        if race == 0 {
+            return;
+        }
+        let world = match c.world_snapshot() {
+            Some(w) => w,
+            None => return,
+        };
+        let changes = world::local_delta(&lo, &lf, &world, race);
+        if changes.is_empty() {
+            return;
+        }
+        let dup = match LAST_SUBMIT.lock() {
+            Ok(g) => g.as_ref() == Some(&(world.version, changes.clone())),
+            Err(_) => false,
+        };
+        if dup {
+            return;
+        }
+        if let Ok(mut g) = LAST_SUBMIT.lock() {
+            *g = Some((world.version, changes.clone()));
+        }
+        if client_submit_delta(&c, world.version, &changes) {
+            log(&format!("client: local delta sent base={} version={} changes={}", world.version, world.version.wrapping_add(1), changes.len()));
+        }
+    }
 }
 
 pub fn syncnet_tick() {
@@ -1001,6 +1145,9 @@ pub fn syncnet_tick() {
         }
     }
     world_tick();
+    if n % 120 == 0 {
+        autogen_tick();
+    }
     if HOST_RUNNING.load(Ordering::SeqCst) != 0 && n % 45 == 0 {
         let dir = sync_root();
         if !dir.join("host_snapshot.meta").exists() {
@@ -1023,7 +1170,7 @@ pub fn syncnet_status() -> String {
         None => (0, 0),
     };
     format!(
-        "host_running={} clients={} server_last_seq={} world={} world_version={} deltas={} rejects={}\nclient_running={} connected={} denied={} last_seq={} applied={} reconnects={} world_version={} world_applied={}\nroot={}\n",
+        "host_running={} clients={} server_last_seq={} world={} world_version={} deltas={} rejects={} race={}\nclient_running={} connected={} denied={} last_seq={} applied={} reconnects={} world_version={} world_applied={} race={}\nroot={}\n",
         HOST_RUNNING.load(Ordering::SeqCst),
         SERVER_CLIENTS.load(Ordering::SeqCst),
         SERVER_LAST_SEQ.load(Ordering::SeqCst),
@@ -1031,6 +1178,7 @@ pub fn syncnet_status() -> String {
         hw.as_ref().map(|w| w.version).unwrap_or(0),
         SERVER_WORLD_DELTAS.load(Ordering::SeqCst),
         SERVER_WORLD_REJECTS.load(Ordering::SeqCst),
+        HOST_RACE.load(Ordering::SeqCst),
         active.is_some() as u8,
         active.as_ref().map(|c| c.connected.load(Ordering::SeqCst)).unwrap_or(0),
         active.as_ref().map(|c| c.denied.load(Ordering::SeqCst)).unwrap_or(0),
@@ -1039,6 +1187,7 @@ pub fn syncnet_status() -> String {
         active.as_ref().map(|c| c.reconnects.load(Ordering::SeqCst)).unwrap_or(0),
         world_version,
         world_applied,
+        active.as_ref().map(|c| c.race.load(Ordering::SeqCst)).unwrap_or(0),
         sync_root().display()
     )
 }
@@ -1293,9 +1442,23 @@ mod tests {
         let txt = std::fs::read_to_string(host_dir.join("world_state.txt")).unwrap();
         assert_eq!(world::parse_world(&txt).unwrap().version, 2);
 
+        let c4 = start_client_instance("127.0.0.1", port, "pw2", 0, root.join("c4"));
+        assert!(wait_for(5000, || c4.world_version() == Some(2)), "observer gets full world");
+        assert!(client_submit_delta(&c4, 2, &[(4u32, race_b, FLAG_KEEP)]));
+        assert!(wait_for(4000, || host_world_counters().1 == 3), "observer delta must be rejected");
+        assert_eq!(host_world_snapshot().unwrap().version, 2);
+        assert!(client_set_race(&c4, race_b), "late race ident");
+        std::thread::sleep(Duration::from_millis(300));
+        assert!(client_submit_delta(&c4, 2, &[(4u32, race_b, FLAG_KEEP)]));
+        assert!(wait_for(5000, || c1.world_version() == Some(3) && c2.world_version() == Some(3) && c4.world_version() == Some(3)), "late identified client delta applied");
+        assert_eq!(c1.owners(), c4.owners());
+        assert_eq!(host_world_snapshot().unwrap().owners[4], race_b);
+        assert_eq!(host_world_counters(), (3, 3));
+
         c1.stop();
         c2.stop();
         c3.stop();
+        c4.stop();
         stop_all();
         println!("{}", syncnet_status());
     }

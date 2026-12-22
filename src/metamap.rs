@@ -1133,6 +1133,29 @@ pub fn has_backend() -> bool {
     campaign_backend().is_some()
 }
 
+pub fn local_race() -> Option<u32> {
+    let (_, _, holder) = campaign_backend()?;
+    unsafe {
+        let state = *(holder as *const usize).add(1);
+        if state == 0 {
+            return None;
+        }
+        let r = *(state as *const u32).add(0x14 / 4);
+        if r == 0 || r == u32::MAX || r > 0x40 {
+            return None;
+        }
+        Some(r)
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn metamap_local_race_export() -> i32 {
+    match local_race() {
+        Some(r) => r as i32,
+        None => -1,
+    }
+}
+
 #[no_mangle]
 pub extern "C" fn cmp_owners_export(path: *const u8, out: *mut u8, out_len: usize) -> i32 {
     if path.is_null() || out.is_null() || out_len == 0 {
