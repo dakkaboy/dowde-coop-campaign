@@ -365,6 +365,7 @@ extern "C" fn hook_body(_sm: *mut c_void, _dt: f32) {
         }
         crate::syncnet::syncnet_tick();
         crate::net::net_tick();
+        crate::metamap::metamap_main_tick();
     }
 }
 

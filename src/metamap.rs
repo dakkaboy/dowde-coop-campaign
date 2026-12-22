@@ -56,6 +56,7 @@ static HOST_STABLE: AtomicU32 = AtomicU32::new(0);
 static HOST_HASH: Mutex<u32> = Mutex::new(0);
 static HOST_PUBLISHED: Mutex<Vec<u8>> = Mutex::new(Vec::new());
 static CLIENT_LAST: Mutex<Vec<u8>> = Mutex::new(Vec::new());
+static CLIENT_QUEUED: Mutex<Vec<u8>> = Mutex::new(Vec::new());
 static CLIENT_APPLIED_HASH: Mutex<Vec<u8>> = Mutex::new(Vec::new());
 static CLIENT_LAST_HASH: Mutex<Vec<u8>> = Mutex::new(Vec::new());
 static HOST_LAST_BYTES: Mutex<Option<Vec<u8>>> = Mutex::new(None);
@@ -274,12 +275,21 @@ fn client_tick() {
     let mtime = md.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_nanos()).unwrap_or(0);
     let key = format!("{}:{}", len, mtime);
     {
-        if let Ok(mut g) = CLIENT_LAST.lock() {
+        if let Ok(g) = CLIENT_LAST.lock() {
             if g.as_slice() == key.as_bytes() {
                 return;
             }
-            *g = key.into_bytes();
         }
+    }
+    if campaign_backend().is_none() {
+        if let Ok(mut q) = CLIENT_QUEUED.lock() {
+            if q.as_slice() == key.as_bytes() {
+                return;
+            }
+            *q = key.into_bytes();
+        }
+        log_line(&format!("client: backend not ready, snapshot queued ({} bytes)", len));
+        return;
     }
     let bytes = match std::fs::read(&path) {
         Ok(b) => b,
@@ -288,6 +298,11 @@ fn client_tick() {
             return;
         }
     };
+    {
+        if let Ok(mut g) = CLIENT_LAST.lock() {
+            *g = key.into_bytes();
+        }
+    }
     if bytes.len() < 16 || &bytes[..12] != b"Relic Chunky" {
         log_line(&format!("client: incoming invalid ({} bytes)", bytes.len()));
         return;
@@ -305,11 +320,38 @@ fn client_tick() {
             *g = fh.to_le_bytes().to_vec();
         }
     }
+    let mut verify_meta = String::new();
+    let mut verify_ok = false;
+    if ok {
+        if let Some(c2) = metamap_capture() {
+            if let (Some(vo), Some(ao), Some(vf), Some(af)) = (territory_owners(&c2), territory_owners(&bytes), territory_flags(&c2), territory_flags(&bytes)) {
+                verify_ok = vo == ao && vf == af;
+                let to = vo.iter().map(|x| x.to_string()).collect::<Vec<_>>().join(",");
+                let tf = vf.iter().map(|x| x.to_string()).collect::<Vec<_>>().join(",");
+                verify_meta = format!("verify_owners={}\nverify_flags={}\nverify_ok={}\n", to, tf, verify_ok as u8);
+            }
+        }
+    }
     let dir = sync_dir();
     let _ = std::fs::create_dir_all(&dir);
-    let meta = format!("seq={}\nfile_hash={}\nsize={}\nok={}\ntime_ms={}\n", seq, hex_u64(fh), bytes.len(), ok as u8, now_ms());
+    let meta = format!(
+        "seq={}\nfile_hash={}\nsize={}\nok={}\n{}time_ms={}\n",
+        seq,
+        hex_u64(fh),
+        bytes.len(),
+        ok as u8,
+        verify_meta,
+        now_ms()
+    );
     let _ = atomic_write(&dir.join("client_applied.meta"), meta.as_bytes());
-    log_line(&format!("client: applied seq={} file_hash={} size={} ok={}", seq, hex_u64(fh), bytes.len(), ok));
+    log_line(&format!(
+        "client: applied seq={} file_hash={} size={} ok={} verify={}",
+        seq,
+        hex_u64(fh),
+        bytes.len(),
+        ok,
+        verify_ok
+    ));
 }
 
 pub fn metamap_log(msg: &str) {
@@ -599,6 +641,9 @@ pub fn metamap_pending_apply() -> bool {
 }
 
 fn apply_pending() {
+    if campaign_backend().is_none() {
+        return;
+    }
     let bytes = match PENDING_APPLY.lock() {
         Ok(mut g) => g.take(),
         Err(_) => None,
@@ -642,7 +687,7 @@ fn poll_command() {
     }
 }
 
-extern "C" fn hook_body() {
+fn tick_body() {
     if IN_HOOK.swap(true, Ordering::SeqCst) {
         return;
     }
@@ -660,6 +705,14 @@ extern "C" fn hook_body() {
         }
     }
     IN_HOOK.store(false, Ordering::SeqCst);
+}
+
+extern "C" fn hook_body() {
+    tick_body();
+}
+
+pub fn metamap_main_tick() {
+    tick_body();
 }
 
 fn install_hook() -> bool {
