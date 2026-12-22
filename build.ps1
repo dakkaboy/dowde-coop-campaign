@@ -7,8 +7,11 @@ if ((Test-Path $vcLib) -and (Test-Path (Join-Path $sdkLib 'ucrt\x64'))) {
     $env:LIB = "$vcLib;$sdkLib\ucrt\x64;$sdkLib\um\x64"
 }
 $targetRoot = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { Join-Path $root 'target' }
-cargo build --release --manifest-path (Join-Path $root 'Cargo.toml')
-if ($LASTEXITCODE -ne 0) { throw "cargo build failed" }
+$ErrorActionPreference = 'Continue'
+cargo build --release --manifest-path (Join-Path $root 'Cargo.toml') 2>&1 | ForEach-Object { Write-Host "$_" }
+$cargoCode = $LASTEXITCODE
+$ErrorActionPreference = 'Stop'
+if ($cargoCode -ne 0) { throw "cargo build failed ($cargoCode)" }
 $dll = Join-Path $targetRoot 'release\KronusCoopMod.dll'
 if (-not (Test-Path $dll)) { throw "KronusCoopMod.dll not found at $dll" }
 Write-Host "Built: $dll"
