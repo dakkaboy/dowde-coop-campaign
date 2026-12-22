@@ -1,8 +1,46 @@
 if Coop_DefenderRace == nil then
   Coop_DefenderRace = "chaos_marine_race"
 end
-if Coop_PlayerRace == nil then
-  Coop_PlayerRace = "space_marine_race"
+if Coop_DefaultPlayerRace == nil then
+  Coop_DefaultPlayerRace = "space_marine_race"
+end
+
+function Coop_FindLocalHuman()
+  local n = World_GetPlayerCount()
+  local fb = nil
+  for i = 0, n - 1 do
+    local p = World_GetPlayerAt(i)
+    if not Coop_IsAI(p) then
+      if Coop_Name(p) ~= "Aria" then
+        return p
+      end
+      if fb == nil then
+        fb = p
+      end
+    end
+  end
+  return fb
+end
+
+function Coop_DetectRace()
+  local p = Coop_FindLocalHuman()
+  if p ~= nil and Player_GetRaceName ~= nil then
+    local ok, rn = pcall(Player_GetRaceName, p)
+    if ok and type(rn) == "string" and rn ~= "" then
+      Coop_PlayerRace = rn
+    end
+  end
+  if Coop_PlayerRace == nil or Coop_PlayerRace == "" then
+    Coop_PlayerRace = Coop_DefaultPlayerRace
+  end
+  return Coop_PlayerRace
+end
+
+function Coop_CurrentRace()
+  if Coop_PlayerRace ~= nil and Coop_PlayerRace ~= "" then
+    return Coop_PlayerRace
+  end
+  return Coop_DefaultPlayerRace
 end
 
 function Coop_Name(p)
@@ -209,12 +247,12 @@ function Coop_ApplyStubs()
   if Coop_DefenderRace == nil then
     Coop_DefenderRace = "chaos_marine_race"
   end
-  if Coop_PlayerRace == nil then
-    Coop_PlayerRace = "space_marine_race"
+  if Coop_DefaultPlayerRace == nil then
+    Coop_DefaultPlayerRace = "space_marine_race"
   end
-  MetaMap_GetPlayerRaceName = function() return Coop_PlayerRace end
-  MetaMap_GetPlayerNRaceName = function(n) return Coop_PlayerRace end
-  MetaMap_GetAttackerRaceName = function() return Coop_PlayerRace end
+  MetaMap_GetPlayerRaceName = function() return Coop_CurrentRace() end
+  MetaMap_GetPlayerNRaceName = function(n) return Coop_CurrentRace() end
+  MetaMap_GetAttackerRaceName = function() return Coop_CurrentRace() end
   MetaMap_GetDefenderRaceName = function() return Coop_DefenderRace end
   MetaMap_GetAttackingTerritoryIndex = function() return 0 end
   MetaMap_GetDefendingTerritoryIndex = function() return 0 end

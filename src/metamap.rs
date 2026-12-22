@@ -1675,7 +1675,96 @@ pub fn attack_pending() -> bool {
     ATTACK_CTX.lock().map(|g| g.is_some()).unwrap_or(false)
 }
 
-pub fn campaign_attack_begin(scenario: &str) -> Option<(i32, u32)> {
+static ATTACK_RACES: Mutex<Option<(String, String)>> = Mutex::new(None);
+
+pub fn race_name_dxp2(id: u32) -> Option<&'static str> {
+    match id {
+        0 => Some("chaos_marine_race"),
+        1 => Some("eldar_race"),
+        2 => Some("guard_race"),
+        3 => Some("necron_race"),
+        4 => Some("npc_race"),
+        5 => Some("ork_race"),
+        6 => Some("space_marine_race"),
+        7 => Some("tau_race"),
+        _ => None,
+    }
+}
+
+pub fn race_name_dxp3(id: u32) -> Option<&'static str> {
+    match id {
+        0 => Some("chaos_marine_race"),
+        1 => Some("dark_eldar_race"),
+        2 => Some("eldar_race"),
+        3 => Some("guard_race"),
+        4 => Some("necron_race"),
+        5 => Some("npc_race"),
+        6 => Some("ork_race"),
+        7 => Some("sisters_race"),
+        8 => Some("space_marine_race"),
+        9 => Some("tau_race"),
+        _ => None,
+    }
+}
+
+fn race_name_table(backend: Backend, id: u32) -> Option<&'static str> {
+    match backend {
+        Backend::Dxp2 => race_name_dxp2(id),
+        Backend::Dxp3 => race_name_dxp3(id),
+    }
+}
+
+unsafe fn cstr_ascii(p: *const u8) -> Option<String> {
+    if p.is_null() {
+        return None;
+    }
+    let mut out = String::new();
+    for i in 0..48usize {
+        let c = *p.add(i);
+        if c == 0 {
+            break;
+        }
+        if !(0x20..0x7f).contains(&c) {
+            return None;
+        }
+        out.push(c as char);
+    }
+    if out.is_empty() || out.len() > 40 {
+        return None;
+    }
+    Some(out)
+}
+
+unsafe fn race_name_live(backend: Backend, state: usize, id: u32) -> Option<String> {
+    let (dll, off, rva, max_id): (&[u8], usize, usize, u32) = match backend {
+        Backend::Dxp2 => (&b"DXP2Mod.dll\0"[..], 0x14, 0xF8E70, 7),
+        Backend::Dxp3 => (&b"DXP3Mod.dll\0"[..], 0x20, 0x10BC50, 9),
+    };
+    if state == 0 || id > max_id {
+        return None;
+    }
+    let base = module_base(dll);
+    if base == 0 {
+        return None;
+    }
+    let slot = (state + off) as *mut u32;
+    let saved = *slot;
+    *slot = id;
+    let f: extern "system" fn() -> *const u8 = std::mem::transmute(base + rva);
+    let p = f();
+    *slot = saved;
+    cstr_ascii(p)
+}
+
+pub fn attack_races() -> (String, String) {
+    ATTACK_RACES
+        .lock()
+        .ok()
+        .and_then(|g| g.clone())
+        .unwrap_or((String::new(), String::new()))
+}
+
+pub fn campaign_attack_begin(scenario: &str) -> Option<(i32, u32, u32)> {
     ATTACK_DONE.store(false, Ordering::SeqCst);
     VICTORY_DONE.store(false, Ordering::SeqCst);
     VICTORY_ACTIVE.store(false, Ordering::SeqCst);
@@ -1683,6 +1772,7 @@ pub fn campaign_attack_begin(scenario: &str) -> Option<(i32, u32)> {
     let mut terr: i32 = -1;
     let mut state_ptr: usize = 0;
     let mut backend = Backend::Dxp2;
+    let mut owner_race: u32 = 0xFFFF_FFFF;
     if let Some((kind, _base, holder)) = campaign_backend() {
         backend = kind;
         let race_off = match kind {
@@ -1721,7 +1811,65 @@ pub fn campaign_attack_begin(scenario: &str) -> Option<(i32, u32)> {
         if let Ok(mut g) = ATTACK_CTX.lock() {
             *g = None;
         }
+        if let Ok(mut g) = ATTACK_RACES.lock() {
+            *g = None;
+        }
         return None;
+    }
+    if state_ptr != 0 {
+        unsafe {
+            let vec_off = match backend {
+                Backend::Dxp2 => 0x108usize,
+                Backend::Dxp3 => 0xA0usize,
+            };
+            let begin = read_u64(state_ptr + vec_off);
+            let end = read_u64(state_ptr + vec_off + 8);
+            let n = if end > begin { ((end - begin) / 8) as i32 } else { 0 };
+            if terr < n {
+                let rec = read_u64(begin + terr as usize * 8);
+                if rec != 0 {
+                    owner_race = *(rec as *const u32);
+                }
+            }
+        }
+    }
+    let mut p_name = String::new();
+    let mut o_name = String::new();
+    unsafe {
+        if state_ptr != 0 {
+            p_name = race_name_live(backend, state_ptr, race).unwrap_or_default();
+            if owner_race != 0xFFFF_FFFF {
+                o_name = race_name_live(backend, state_ptr, owner_race).unwrap_or_default();
+            }
+            if std::env::var("KRONUS_LOG_RACES").is_ok() {
+                let mut dbg = String::new();
+                let max_id = match backend {
+                    Backend::Dxp2 => 7u32,
+                    Backend::Dxp3 => 9u32,
+                };
+                for id in 0..=max_id {
+                    let n = race_name_live(backend, state_ptr, id).unwrap_or_else(|| "-".to_string());
+                    dbg.push_str(&format!(" {}={}", id, n));
+                }
+                log_line(&format!("race map live ({:?}):{}", backend, dbg));
+            }
+        }
+    }
+    if p_name.is_empty() {
+        p_name = race_name_table(backend, race).unwrap_or("").to_string();
+    }
+    if o_name.is_empty() && owner_race != 0xFFFF_FFFF {
+        o_name = race_name_table(backend, owner_race).unwrap_or("").to_string();
+    }
+    log_line(&format!(
+        "attack races: player_id={} name=[{}] owner_id={} name=[{}]",
+        race,
+        p_name,
+        if owner_race == 0xFFFF_FFFF { -1 } else { owner_race as i32 },
+        o_name
+    ));
+    if let Ok(mut g) = ATTACK_RACES.lock() {
+        *g = Some((p_name, o_name));
     }
     if state_ptr != 0 {
         unsafe {
@@ -1776,8 +1924,8 @@ pub fn campaign_attack_begin(scenario: &str) -> Option<(i32, u32)> {
     if let Ok(mut g) = ATTACK_CTX.lock() {
         *g = Some((terr, race));
     }
-    log_line(&format!("attack ctx: scenario=[{}] terr={} race={} backend={:?}", scenario, terr, race, backend));
-    Some((terr, race))
+    log_line(&format!("attack ctx: scenario=[{}] terr={} race={} owner={} backend={:?}", scenario, terr, race, owner_race, backend));
+    Some((terr, race, owner_race))
 }
 
 unsafe fn player_team_from(dll: &[u8], rva: usize, player: usize) -> u32 {
@@ -2193,6 +2341,43 @@ mod tests {
         let mut ss2 = ss.clone();
         assert!(relocate_commander(&mut ss2, 4).is_none());
         assert_eq!(ss2, ss);
+    }
+
+    #[test]
+    fn race_id_name_maps() {
+        assert_eq!(race_name_dxp2(0), Some("chaos_marine_race"));
+        assert_eq!(race_name_dxp2(2), Some("guard_race"));
+        assert_eq!(race_name_dxp2(3), Some("necron_race"));
+        assert_eq!(race_name_dxp2(4), Some("npc_race"));
+        assert_eq!(race_name_dxp2(5), Some("ork_race"));
+        assert_eq!(race_name_dxp2(6), Some("space_marine_race"));
+        assert_eq!(race_name_dxp2(7), Some("tau_race"));
+        assert_eq!(race_name_dxp2(8), None);
+        assert_eq!(race_name_dxp3(0), Some("chaos_marine_race"));
+        assert_eq!(race_name_dxp3(1), Some("dark_eldar_race"));
+        assert_eq!(race_name_dxp3(2), Some("eldar_race"));
+        assert_eq!(race_name_dxp3(3), Some("guard_race"));
+        assert_eq!(race_name_dxp3(4), Some("necron_race"));
+        assert_eq!(race_name_dxp3(5), Some("npc_race"));
+        assert_eq!(race_name_dxp3(6), Some("ork_race"));
+        assert_eq!(race_name_dxp3(7), Some("sisters_race"));
+        assert_eq!(race_name_dxp3(8), Some("space_marine_race"));
+        assert_eq!(race_name_dxp3(9), Some("tau_race"));
+        assert_eq!(race_name_dxp3(10), None);
+        let terr_owner = |owners: &[u32], t: usize, backend: Backend| -> Option<&'static str> {
+            owners.get(t).and_then(|&id| race_name_table(backend, id))
+        };
+        let ss_owners = [3, 7, 3, 3, 3, 7, 8, 8, 6, 9, 6, 9, 9, 6, 9, 8, 2, 2, 2, 2, 2, 2, 4, 0, 0, 0, 1, 0, 1, 1, 1];
+        assert_eq!(terr_owner(&ss_owners, 10, Backend::Dxp3), Some("ork_race"));
+        assert_eq!(terr_owner(&ss_owners, 22, Backend::Dxp3), Some("necron_race"));
+        assert_eq!(terr_owner(&ss_owners, 1, Backend::Dxp3), Some("sisters_race"));
+        assert_eq!(terr_owner(&ss_owners, 19, Backend::Dxp3), Some("eldar_race"));
+        let mut dc_owners = [0u32; 25];
+        dc_owners[17] = 2;
+        assert_eq!(terr_owner(&dc_owners, 17, Backend::Dxp2), Some("guard_race"));
+        dc_owners[17] = 5;
+        assert_eq!(terr_owner(&dc_owners, 17, Backend::Dxp2), Some("ork_race"));
+        assert_eq!(terr_owner(&dc_owners, 25, Backend::Dxp2), None);
     }
 
     #[test]

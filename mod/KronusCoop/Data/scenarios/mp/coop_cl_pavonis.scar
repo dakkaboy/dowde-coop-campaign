@@ -1387,6 +1387,8 @@ end
 
 
 function Coop_Boot()
+  Coop_DetectRace()
+  Coop_Orig_OnGameSetup()
   Coop_TeamFix()
   Coop_SetupWin()
   Coop_RemapPlayers()
@@ -1399,6 +1401,5 @@ end
 
 function OnGameSetup()
   Coop_ApplyStubs()
-  Coop_Orig_OnGameSetup()
   Rule_AddOneShot(Coop_Boot, 0.05)
 end

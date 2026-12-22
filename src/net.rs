@@ -334,19 +334,6 @@ unsafe fn set_slot_race(w40k: usize, app: usize, idx: usize, race: &str) {
     *((slot + 0xa8) as *mut u64) = if early { 1 } else { 0 };
 }
 
-fn race_id(race: &str) -> u64 {
-    match race {
-        "chaos_marine_race" => 0,
-        "eldar_race" => 1,
-        "guard_race" => 2,
-        "necron_race" => 3,
-        "ork_race" => 4,
-        "space_marine_race" => 5,
-        "tau_race" => 6,
-        _ => 5,
-    }
-}
-
 unsafe fn set_slot_remote(w40k: usize, app: usize, idx: usize, name: &str, race: &str) {
     let gs = call1(w40k + 0xbd6c70, app);
     if gs == 0 {
@@ -470,13 +457,31 @@ fn defender_race(scen: &str) -> &'static str {
     }
 }
 
-unsafe fn add_ai_slots(w40k: usize, app: usize, race: &str) {
+fn room_layout(n: usize, strong: bool) -> (usize, usize) {
+    let max_ai = if strong { 7 } else { 3 };
+    let n_ai = if n >= 2 { (n - 2).min(max_ai) } else { 0 };
+    (n_ai, n.saturating_sub(2 + n_ai))
+}
+
+fn is_stronghold_scen(scen: &str) -> bool {
+    scen.contains("stronghold")
+}
+
+fn campaign_room_races(scen_key: &str) -> (String, String) {
+    let (p, o) = crate::metamap::attack_races();
+    let pr = if p.is_empty() { "space_marine_race".to_string() } else { p };
+    let dr = if !o.is_empty() { o } else { defender_race(scen_key).to_string() };
+    (pr, dr)
+}
+
+unsafe fn add_ai_slots(w40k: usize, app: usize, race: &str, max_ai: usize) {
     let gs = call1(w40k + 0xbd6c70, app);
     if gs == 0 {
         return;
     }
     let n = call1(w40k + 0xbf69f0, gs);
     let mut added = 0;
+    let mut skipped = 0;
     for i in 2..n.min(8) {
         let slot = call2(w40k + 0xbf7cf0, gs, i);
         if slot == 0 {
@@ -484,11 +489,15 @@ unsafe fn add_ai_slots(w40k: usize, app: usize, race: &str) {
         }
         let t = *(slot as *const u32);
         if t == 6 || t == 5 || t == 7 || t == 1 {
-            set_slot_ai(w40k, app, i, "AI Defender", race);
-            added += 1;
+            if added < max_ai {
+                set_slot_ai(w40k, app, i, "AI Defender", race);
+                added += 1;
+            } else {
+                skipped += 1;
+            }
         }
     }
-    log(&format!("added {} AI slots (race={}) of {}", added, race, n));
+    log(&format!("added {} AI slots (race={}) left_open={} of {}", added, race, skipped, n));
 }
 
 unsafe fn human_slots(w40k: usize, app: usize) -> (usize, [u32; 8]) {
@@ -596,21 +605,30 @@ unsafe fn tick() {
         return;
     }
     if stage >= 1 && PENDING_START.swap(0, Ordering::Relaxed) == 1 {
-        set_slot_race(w40k, app, 0, "space_marine_race");
         let gs = call1(w40k + 0xbd6c70, app);
         let n = if gs != 0 { call1(w40k + 0xbf69f0, gs) } else { 0 };
         let scen_key = HOST_SCEN.lock().map(|s| s.clone()).unwrap_or_else(|_| SCENARIO.to_string());
-        let def_race = defender_race(&scen_key);
+        let (player_race, def_race) = campaign_room_races(&scen_key);
+        let (_, types_before) = human_slots(w40k, app);
+        let strong = is_stronghold_scen(&scen_key);
+        let (n_ai, left_open) = room_layout(n, strong);
+        set_slot_race(w40k, app, 0, &player_race);
         if n >= 2 {
             for i in 1..n {
                 if i == n - 1 {
-                    set_slot_remote(w40k, app, i, "Aria", "space_marine_race");
+                    set_slot_remote(w40k, app, i, "Aria", &player_race);
+                } else if i <= n_ai {
+                    set_slot_ai(w40k, app, i, "AI Defender", &def_race);
                 } else {
-                    set_slot_ai(w40k, app, i, "AI Defender", def_race);
+                    log(&format!("slot{} left open (no start position, not activated)", i));
                 }
             }
         }
-        log(&format!("setup: scen={} defender={}", scen_key, def_race));
+        let (_, types_after) = human_slots(w40k, app);
+        log(&format!(
+            "setup: scen={} n={} player_race={} defender={} ai_slots={} left_open={} types_before={:?} types_after={:?}",
+            scen_key, n, player_race, def_race, n_ai, left_open, &types_before[..n.min(8)], &types_after[..n.min(8)]
+        ));
         let mut ev = [0usize; 8];
         let ctor: extern "system" fn(usize, u32, usize) = std::mem::transmute(w40k + 0xd28e00);
         ctor(ev.as_mut_ptr() as usize, 0xc, 0);
@@ -704,17 +722,19 @@ unsafe fn tick() {
         }
         if humans >= 2 && t >= 60 && START_SENT.load(Ordering::Relaxed) == 0 {
             START_SENT.store(1, Ordering::Relaxed);
-            set_slot_race(w40k, app, 0, "space_marine_race");
-            if *((call2(w40k + 0xbf7cf0, call1(w40k + 0xbd6c70, app), 1)) as *const u32) == 2 {
-                set_slot_race(w40k, app, 1, "space_marine_race");
-            }
             let scen_key = HOST_SCEN.lock().map(|s| s.clone()).unwrap_or_else(|_| SCENARIO.to_string());
-            add_ai_slots(w40k, app, defender_race(&scen_key));
+            let (player_race, def_race) = campaign_room_races(&scen_key);
+            set_slot_race(w40k, app, 0, &player_race);
+            if *((call2(w40k + 0xbf7cf0, call1(w40k + 0xbd6c70, app), 1)) as *const u32) == 2 {
+                set_slot_race(w40k, app, 1, &player_race);
+            }
+            let (max_ai, _) = room_layout(8, is_stronghold_scen(&scen_key));
+            add_ai_slots(w40k, app, &def_race, max_ai);
             let mut ev = [0usize; 8];
             let ctor: extern "system" fn(usize, u32, usize) = std::mem::transmute(w40k + 0xd28e00);
             ctor(ev.as_mut_ptr() as usize, 0xc, 0);
             send_input(lobby, &mut ev);
-            log(&format!("host: humans={} -> sent StartGame", humans));
+            log(&format!("host: humans={} -> sent StartGame (player_race={} defender={})", humans, player_race, def_race));
         }
         if START_SENT.load(Ordering::Relaxed) == 1 && READY_DONE.load(Ordering::Relaxed) == 0 {
             let b = read_u64(lobby + 0x28);
@@ -742,9 +762,10 @@ unsafe fn tick() {
                     let gs2 = call1(w40k + 0xbd6c70, app);
                     let nslots = if gs2 != 0 { call1(w40k + 0xbf69f0, gs2) } else { 0 };
                     let scen_key = HOST_SCEN.lock().map(|s| s.clone()).unwrap_or_else(|_| SCENARIO.to_string());
-                    if nslots >= 2 && (scen_key.starts_with("coop_stronghold") || scen_key.starts_with("coop_ss_stronghold")) {
-                        set_slot_ai(w40k, app, nslots - 1, "AI Defender", defender_race(&scen_key));
-                        log(&format!("host: stronghold map, slot{} converted from remote human to AI ({})", nslots - 1, defender_race(&scen_key)));
+                    if nslots >= 2 && is_stronghold_scen(&scen_key) {
+                        let (_, def_race) = campaign_room_races(&scen_key);
+                        set_slot_ai(w40k, app, nslots - 1, "AI Defender", &def_race);
+                        log(&format!("host: stronghold map, slot{} converted from remote human to AI ({})", nslots - 1, def_race));
                     }
                     if crate::metamap::attack_pending() && gs2 != 0 {
                         *((gs2 + 0x1e12) as *mut u8) = 1;
@@ -897,5 +918,32 @@ unsafe fn tick() {
             }
         }
         return;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn room_layout_limits_ai_to_start_positions() {
+        assert_eq!(room_layout(4, false), (2, 0));
+        assert_eq!(room_layout(5, false), (3, 0));
+        assert_eq!(room_layout(6, false), (3, 1));
+        assert_eq!(room_layout(8, false), (3, 3));
+        assert_eq!(room_layout(2, false), (0, 0));
+        assert_eq!(room_layout(8, true), (6, 0));
+        assert_eq!(room_layout(2, true), (0, 0));
+    }
+
+    #[test]
+    fn defender_race_fallback_names() {
+        assert_eq!(defender_race("coop_ss_stronghold_sisters"), "sisters_race");
+        assert_eq!(defender_race("coop_ss_stronghold_dark_eldar"), "dark_eldar_race");
+        assert_eq!(defender_race("coop_ss_stronghold_imperial_guard"), "guard_race");
+        assert_eq!(defender_race("coop_stronghold_ork"), "ork_race");
+        assert_eq!(defender_race("coop_ss_4p_broken_lands"), "chaos_marine_race");
+        assert!(is_stronghold_scen("coop_ss_stronghold_ork"));
+        assert!(!is_stronghold_scen("coop_ss_8p_cerulea"));
     }
 }
