@@ -26,6 +26,7 @@ pub enum Reject {
     Duplicate,
     Empty,
     Apply,
+    Conflict,
 }
 
 impl Reject {
@@ -39,6 +40,7 @@ impl Reject {
             Reject::Duplicate => "duplicate",
             Reject::Empty => "empty",
             Reject::Apply => "apply",
+            Reject::Conflict => "conflict",
         }
     }
 }
@@ -120,6 +122,49 @@ pub fn local_delta(local_owners: &[u32], local_flags: &[u32], world: &World, rac
     for t in 0..local_owners.len() {
         if local_owners[t] == race && (world.owners[t] != race || world.flags[t] != local_flags[t]) {
             out.push((t as u32, race, local_flags[t]));
+        }
+    }
+    out
+}
+
+pub fn init_world(host_owners: &[u32], host_flags: &[u32], host_race: u32, client_owners: &[u32], client_flags: &[u32], client_race: u32) -> Result<World, Reject> {
+    if host_race == 0 || client_race == 0 || host_race == client_race {
+        return Err(Reject::NoWriter);
+    }
+    let n = host_owners.len();
+    if n == 0 || host_flags.len() != n || client_owners.len() != n || client_flags.len() != n {
+        return Err(Reject::Territory);
+    }
+    if !host_owners.contains(&host_race) {
+        return Err(Reject::NoWriter);
+    }
+    let mut owners = host_owners.to_vec();
+    let mut flags = host_flags.to_vec();
+    let mut claimed = false;
+    for t in 0..n {
+        if client_owners[t] == client_race {
+            if host_owners[t] == host_race {
+                return Err(Reject::Conflict);
+            }
+            owners[t] = client_race;
+            flags[t] = client_flags[t];
+            claimed = true;
+        }
+    }
+    if !claimed {
+        return Err(Reject::Empty);
+    }
+    Ok(World { version: 0, owners, flags })
+}
+
+pub fn pull_delta(local_owners: &[u32], local_flags: &[u32], world: &World, race: u32) -> Vec<(u32, u32, u32)> {
+    if race == 0 || local_owners.len() != world.owners.len() || local_flags.len() != world.flags.len() {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    for t in 0..local_owners.len() {
+        if local_owners[t] != race && (local_owners[t] != world.owners[t] || local_flags[t] != world.flags[t]) {
+            out.push((t as u32, world.owners[t], world.flags[t]));
         }
     }
     out
@@ -388,6 +433,47 @@ mod tests {
         assert_eq!(parse_world(&format_world(&w)).unwrap(), w);
         let wp = encode_world_payload(&w.owners, &w.flags);
         assert_eq!(decode_world_payload(&wp).unwrap(), (w.owners.clone(), w.flags.clone()));
+    }
+
+    #[test]
+    fn init_world_and_pull() {
+        let ho = vec![1u32, 1, 6, 5, 6, 6, 7, 7, 5, 2, 5, 7, 3, 2, 5, 7, 3, 2, 5, 3, 2, 5, 5, 5, 2];
+        let hf = vec![10u32, 4, 3, 6, 4, 6, 10, 8, 3, 10, 1, 7, 6, 4, 7, 5, 10, 7, 10, 3, 4, 3, 4, 10, 3];
+        let mut co = ho.clone();
+        let mut cf = hf.clone();
+        co[0] = 8;
+        co[1] = 8;
+        cf[0] = 7;
+        cf[1] = 5;
+        let w = init_world(&ho, &hf, 5, &co, &cf, 8).unwrap();
+        assert_eq!(w.version, 0);
+        assert_eq!(w.owners[0], 8);
+        assert_eq!(w.owners[1], 8);
+        assert_eq!(w.flags[0], 7);
+        assert_eq!(w.flags[1], 5);
+        assert_eq!(&w.owners[2..], &ho[2..]);
+        assert_eq!(&w.flags[2..], &hf[2..]);
+        assert_eq!(init_world(&ho, &hf, 5, &ho, &hf, 5), Err(Reject::NoWriter));
+        assert_eq!(init_world(&ho, &hf, 5, &ho, &hf, 0), Err(Reject::NoWriter));
+        assert_eq!(init_world(&ho, &hf, 0, &co, &cf, 8), Err(Reject::NoWriter));
+        let mut bad = ho.clone();
+        bad[3] = 8;
+        bad[0] = 8;
+        assert_eq!(init_world(&ho, &hf, 5, &bad, &hf, 8), Err(Reject::Conflict));
+        let none = ho.clone();
+        assert_eq!(init_world(&ho, &hf, 5, &none, &hf, 8), Err(Reject::Empty));
+        assert_eq!(init_world(&ho, &hf, 5, &co[..3], &cf[..3], 8), Err(Reject::Territory));
+        let ph = pull_delta(&ho, &hf, &w, 5);
+        assert_eq!(ph, vec![(0u32, 8u32, 7u32), (1, 8, 5)]);
+        let pc = pull_delta(&co, &cf, &w, 8);
+        assert!(pc.is_empty());
+        let mut c2o = co.clone();
+        c2o[5] = 4;
+        let pc2 = pull_delta(&c2o, &cf, &w, 8);
+        assert_eq!(pc2, vec![(5u32, ho[5], hf[5])]);
+        let pc3 = pull_delta(&c2o, &cf, &w, 5);
+        assert_eq!(pc3, vec![(5u32, ho[5], hf[5])]);
+        assert!(pull_delta(&ho, &hf, &w, 0).is_empty());
     }
 
     #[test]

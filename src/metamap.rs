@@ -1133,14 +1133,103 @@ pub fn has_backend() -> bool {
     campaign_backend().is_some()
 }
 
+fn mmra_commander_span(cmp: &[u8]) -> Option<(usize, usize)> {
+    let (_, base, size) = find_chunk_payload(cmp, b"MMRA")?;
+    let b = cmp.get(base..base + size)?;
+    let mut o = 24usize;
+    let mut span = None;
+    for k in 0..4 {
+        let n = rd_u32(b, o)? as usize;
+        o += 4;
+        if n > 16 || o.checked_add(n * 4)? > b.len() {
+            return None;
+        }
+        if k == 3 {
+            span = Some((base + o, n));
+        }
+        o += n * 4;
+    }
+    for _ in 0..2 {
+        let n = rd_u32(b, o)? as usize;
+        o += 4;
+        if n > 16 || o.checked_add(n * 4)? > b.len() {
+            return None;
+        }
+        o += n * 4;
+    }
+    o = o.checked_add(28)?;
+    let n = rd_u32(b, o)? as usize;
+    o += 4;
+    if n > 16 || o.checked_add(n * 4)? != b.len() {
+        return None;
+    }
+    span
+}
+
+pub fn commander_pos(cmp: &[u8], race: u32) -> Option<u32> {
+    let (off, n) = mmra_commander_span(cmp)?;
+    if race as usize >= n {
+        return None;
+    }
+    rd_u32(cmp, off + race as usize * 4)
+}
+
+pub fn set_commander_pos(cmp: &mut [u8], race: u32, terr: u32) -> bool {
+    let (off, n) = match mmra_commander_span(cmp) {
+        Some(v) => v,
+        None => return false,
+    };
+    if race as usize >= n {
+        return false;
+    }
+    let o = off + race as usize * 4;
+    if o + 4 > cmp.len() {
+        return false;
+    }
+    cmp[o..o + 4].copy_from_slice(&terr.to_le_bytes());
+    true
+}
+
+pub fn relocate_commander(cmp: &mut [u8], race: u32) -> Option<(u32, u32)> {
+    let owners = territory_owners(cmp)?;
+    let flags = territory_flags(cmp)?;
+    let pos = commander_pos(cmp, race)?;
+    let cur = pos as usize;
+    if cur < owners.len() && owners[cur] == race {
+        return None;
+    }
+    let mut target: Option<usize> = None;
+    for t in 0..owners.len() {
+        if owners[t] != race {
+            continue;
+        }
+        if flags[t] == 10 {
+            target = Some(t);
+            break;
+        }
+        if target.is_none() {
+            target = Some(t);
+        }
+    }
+    let target = target?;
+    if !set_commander_pos(cmp, race, target as u32) {
+        return None;
+    }
+    Some((pos, target as u32))
+}
+
 pub fn local_race() -> Option<u32> {
-    let (_, _, holder) = campaign_backend()?;
+    let (kind, _, holder) = campaign_backend()?;
+    let off = match kind {
+        Backend::Dxp2 => 0x14usize,
+        Backend::Dxp3 => 0x20usize,
+    };
     unsafe {
         let state = *(holder as *const usize).add(1);
         if state == 0 {
             return None;
         }
-        let r = *(state as *const u32).add(0x14 / 4);
+        let r = *(state as *const u32).add(off / 4);
         if r == 0 || r == u32::MAX || r > 0x40 {
             return None;
         }
@@ -1349,6 +1438,51 @@ mod tests {
         assert_eq!(territory_owners(&cut), None);
         let bad = chunky(b"MMTR", 0x7d4, &[3, 0, 0, 0, 1, 0, 0, 0, 10, 0, 0, 0, 0xff, 0xff, 0xff, 0x7f]);
         assert_eq!(territory_owners(&bad), None);
+    }
+
+    #[test]
+    fn dc_commander_relocation() {
+        let path = r"D:\Dev\AgentWork\scratch\dow-coop\A2_patched.cmp";
+        let mut cmp = match std::fs::read(path) {
+            Ok(b) => b,
+            Err(_) => return,
+        };
+        let expected = [23u32, 1, 17, 16, 0, 10, 4, 6];
+        for r in 0..8u32 {
+            assert_eq!(commander_pos(&cmp, r), Some(expected[r as usize]), "race {}", r);
+        }
+        assert_eq!(commander_pos(&cmp, 8), None);
+        assert!(relocate_commander(&mut cmp, 5).is_none());
+        assert!(set_territory_owner(&mut cmp, 10, 8));
+        assert_eq!(relocate_commander(&mut cmp, 5), Some((10, 18)));
+        assert_eq!(commander_pos(&cmp, 5), Some(18));
+        assert_eq!(commander_pos(&cmp, 2), Some(17));
+        assert!(set_territory_owner(&mut cmp, 18, 8));
+        assert_eq!(relocate_commander(&mut cmp, 5), Some((18, 23)));
+        assert_eq!(commander_pos(&cmp, 5), Some(23));
+        assert!(set_territory_owner(&mut cmp, 23, 8));
+        assert!(set_territory_flag(&mut cmp, 3, 3));
+        assert_eq!(relocate_commander(&mut cmp, 5), Some((23, 3)));
+        assert_eq!(commander_pos(&cmp, 5), Some(3));
+        assert!(relocate_commander(&mut cmp, 5).is_none());
+        for t in 0..25usize {
+            if territory_owner(&cmp, t) == Some(5) {
+                assert!(set_territory_owner(&mut cmp, t, 8));
+            }
+        }
+        assert_eq!(relocate_commander(&mut cmp, 5), None);
+        assert_eq!(commander_pos(&cmp, 5), Some(3));
+        assert!(set_commander_pos(&mut cmp, 7, 9));
+        assert_eq!(commander_pos(&cmp, 7), Some(9));
+        assert!(!set_commander_pos(&mut cmp, 8, 9));
+        let ss = match std::fs::read(r"D:\Dev\AgentWork\scratch\dow-coop\A7_ss_new.cmp") {
+            Ok(b) => b,
+            Err(_) => return,
+        };
+        assert_eq!(commander_pos(&ss, 4), None);
+        let mut ss2 = ss.clone();
+        assert!(relocate_commander(&mut ss2, 4).is_none());
+        assert_eq!(ss2, ss);
     }
 
     #[test]
