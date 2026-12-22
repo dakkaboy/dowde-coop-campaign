@@ -1,4 +1,6 @@
 Coop_DefenderRace = "tau_race"
+Coop_DisableAnnihilate = true
+Coop_NoSecondHuman = true
 Is_SoulStorm_Game_Map = true
 t_Ambience_Playlist = { "ambience_wasteland" }
 import("CoopBase.scar")
@@ -5123,6 +5125,10 @@ end
 
 function Coop_Boot()
   Coop_TeamFix()
+  Coop_SetupWin()
+  Coop_RemapPlayers()
+  Coop_DespawnAIStarts()
+  Coop_DisableWinRules()
   if OnInit ~= nil then
     OnInit()
   end

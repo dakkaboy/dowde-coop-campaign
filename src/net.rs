@@ -713,10 +713,10 @@ unsafe fn tick() {
                     READY_DONE.store(1, Ordering::Relaxed);
                     let gs2 = call1(w40k + 0xbd6c70, app);
                     let nslots = if gs2 != 0 { call1(w40k + 0xbf69f0, gs2) } else { 0 };
-                    if nslots == 2 {
-                        let scen_key = HOST_SCEN.lock().map(|s| s.clone()).unwrap_or_else(|_| SCENARIO.to_string());
-                        set_slot_ai(w40k, app, 1, "AI Defender", defender_race(&scen_key));
-                        log(&format!("host: 2-slot map, slot1 converted to AI ({})", defender_race(&scen_key)));
+                    let scen_key = HOST_SCEN.lock().map(|s| s.clone()).unwrap_or_else(|_| SCENARIO.to_string());
+                    if nslots >= 2 && scen_key.starts_with("coop_stronghold") {
+                        set_slot_ai(w40k, app, nslots - 1, "AI Defender", defender_race(&scen_key));
+                        log(&format!("host: stronghold map, slot{} converted from remote human to AI ({})", nslots - 1, defender_race(&scen_key)));
                     }
                     call1(w40k + 0xbd6be0, app);
                     log("host: called sub_140bd6be0(app) to start app");

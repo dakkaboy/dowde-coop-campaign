@@ -1,4 +1,7 @@
 Coop_DefenderRace = "space_marine_race"
+Coop_DisableAnnihilate = true
+Coop_ClearAIStart = true
+Coop_NoSecondHuman = true
 Is_SoulStorm_Game_Map = true
 t_Ambience_Playlist = { "ambience_wasteland" }
 import("CoopBase.scar")
@@ -1113,7 +1116,7 @@ function Rule_Create_SM_Buildings()
 		
 		--do not transfer the orbital relay
 		Entity_CreateBuildingMarker(g_Player6,"eg_SM_Orbital", "space_marine_orbital_relay_stronghold_sp","mkr_Orbital_Relay", 1)
-		EGroup_SetHealthInvulnerable("eg_SM_Orbital", true)
+		if EGroup_Exists("eg_SM_Orbital") then EGroup_SetHealthInvulnerable("eg_SM_Orbital", true) end
 	
 		for i = 1, 9 do
 		
@@ -7436,6 +7439,10 @@ end
 
 function Coop_Boot()
   Coop_TeamFix()
+  Coop_SetupWin()
+  Coop_RemapPlayers()
+  Coop_DespawnAIStarts()
+  Coop_DisableWinRules()
   if OnInit ~= nil then
     OnInit()
   end

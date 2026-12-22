@@ -2,35 +2,128 @@ if Coop_DefenderRace == nil then
   Coop_DefenderRace = "chaos_marine_race"
 end
 
-function Coop_IsEnemyIndex(i, n)
-  if n <= 1 then
-    return false
+function Coop_Name(p)
+  local d = Player_GetDisplayName(p)
+  if type(d) == "table" then
+    return tostring(d[1])
   end
-  return i ~= 0 and i ~= n - 1
+  return tostring(d)
 end
 
-function Coop_IsEnemy(p)
-  local r = Player_GetRaceName(p)
-  if Coop_DefenderRace ~= "space_marine_race" then
-    return r == Coop_DefenderRace
+function Coop_IsAI(p)
+  local nm = Coop_Name(p)
+  if nm == nil then
+    return false
   end
-  local n = World_GetPlayerCount()
-  for i = 0, n - 1 do
-    if World_GetPlayerAt(i) == p then
-      return Coop_IsEnemyIndex(i, n)
-    end
-  end
-  return false
+  return string.sub(nm, 1, 3) == "AI "
+end
+
+function Coop_IsHuman(p)
+  return not Coop_IsAI(p)
 end
 
 function Coop_TeamFix()
   local n = World_GetPlayerCount()
   for i = 0, n - 1 do
     local p = World_GetPlayerAt(i)
-    if Coop_IsEnemy(p) then
+    if Coop_IsAI(p) then
       Player_SetTeam(p, 1)
     else
       Player_SetTeam(p, 0)
+    end
+  end
+end
+
+function Coop_DespawnAIStarts()
+  if Coop_ClearAIStart ~= true then
+    return
+  end
+  local n = World_GetPlayerCount()
+  for i = 0, n - 1 do
+    local p = World_GetPlayerAt(i)
+    if Coop_IsAI(p) then
+      Player_DespawnAll(p, 1, 1)
+    end
+  end
+end
+
+function Coop_RemoveAnnihilate()
+  if CheckAnnihilate ~= nil then
+    Rule_Remove(CheckAnnihilate)
+  end
+end
+
+function Coop_DisableWinRules()
+  if Coop_DisableAnnihilate ~= true then
+    return
+  end
+  if Annihilate_AddMainRule ~= nil then
+    Rule_Remove(Annihilate_AddMainRule)
+  end
+  if CheckAnnihilate ~= nil then
+    Rule_Remove(CheckAnnihilate)
+  end
+  Rule_AddOneShot(Coop_RemoveAnnihilate, 0.5)
+end
+
+function Coop_RemapPlayers()
+  local n = World_GetPlayerCount()
+  local ais = {}
+  local localHuman = nil
+  for i = 0, n - 1 do
+    local p = World_GetPlayerAt(i)
+    if Coop_IsAI(p) then
+      table.insert(ais, p)
+    elseif Coop_Name(p) ~= "Aria" then
+      localHuman = p
+    end
+  end
+  if localHuman == nil then
+    localHuman = World_GetPlayerAt(0)
+  end
+  local cnt = table.getn(ais)
+  local function resolve(ph)
+    if ph == 0 or cnt < 1 then
+      return localHuman
+    end
+    local m = ph - 1
+    while m >= cnt do
+      m = m - cnt
+    end
+    return ais[m + 1]
+  end
+  for k = 1, 16 do
+    local gn = "g_Player" .. k
+    local gv = _G[gn]
+    if type(gv) == "table" and gv.coop_ph ~= nil then
+      _G[gn] = resolve(gv.coop_ph)
+    end
+  end
+  local ge = _G["g_enemy"]
+  if type(ge) == "table" and ge.coop_ph ~= nil then
+    _G["g_enemy"] = resolve(ge.coop_ph)
+  end
+  local tnames = {"t_Enemy_Players", "t_CPU_Players", "t_players", "cpu_player_name"}
+  for ti = 1, table.getn(tnames) do
+    local t = _G[tnames[ti]]
+    if type(t) == "table" then
+      for k, v in pairs(t) do
+        if type(v) == "table" and v.coop_ph ~= nil then
+          t[k] = resolve(v.coop_ph)
+        end
+      end
+    end
+  end
+end
+
+function Coop_SetupWin()
+  if Coop_OrigWin == nil and World_SetTeamWin ~= nil then
+    Coop_OrigWin = World_SetTeamWin
+    World_SetTeamWin = function(p, cond)
+      if cond == nil or cond == "" then
+        cond = "annihilate"
+      end
+      return Coop_OrigWin(p, cond)
     end
   end
 end
@@ -43,11 +136,9 @@ function Coop_HumansAlive()
   local n = World_GetPlayerCount()
   for i = 0, n - 1 do
     local p = World_GetPlayerAt(i)
-    if not Coop_IsEnemy(p) then
-      if Player_IsAlive(p) then
-        if Player_HasBuildingsExcept(p, {}) or Player_HasSquadsExcept(p, {}) then
-          return true
-        end
+    if Coop_IsHuman(p) and Player_IsAlive(p) then
+      if Player_HasBuildingsExcept(p, {}) or Player_HasSquadsExcept(p, {}) then
+        return true
       end
     end
   end
@@ -74,19 +165,7 @@ function Coop_ApplyStubs()
   MetaMap_GetRaceStartingSquadsList = function(race) return {} end
   MetaMap_UpdatePlayerWargear = function(player) end
   Setup_Player = function(idx, faction, race, team)
-    local n = World_GetPlayerCount()
-    if idx == nil or idx == 0 then
-      return World_GetPlayerAt(n - 1)
-    end
-    local cnt = n - 2
-    if cnt < 1 then
-      return World_GetPlayerAt(0)
-    end
-    local m = idx - 1
-    while m >= cnt do
-      m = m - cnt
-    end
-    return World_GetPlayerAt(m + 1)
+    return { coop_ph = idx }
   end
   Misc_PlayerTeamColor = function(p, c) end
   Misc_ForceAutoSwitchTeamColor = function(p) end

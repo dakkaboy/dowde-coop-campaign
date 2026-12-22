@@ -91,14 +91,23 @@ unsafe fn orig_fn(name: &[u8]) -> usize {
 
 fn register_orig_libs() {
     let name = target_module_name();
-    if name != b"DXP3Mod" {
+    let (dll, offs): (&[u8], &[usize]) = if name == b"DXP3Mod" {
+        (
+            b"DXP3Mod.dll\0",
+            &[0x10a0, 0x10f0, 0x95d0, 0x9620, 0x9670, 0x96c0, 0x9710, 0x9760, 0x97b0, 0x9800, 0x9890, 0x98e0, 0x9960, 0x99b0, 0x9a00],
+        )
+    } else if name == b"DXP2Mod" {
+        (
+            b"DXP2Mod.dll\0",
+            &[0x10a0, 0x10f0, 0x7cb0, 0x7d00, 0x7d50, 0x7da0, 0x7df0, 0x7e40, 0x7e90, 0x7ee0, 0x7f70, 0x7fc0, 0x8040, 0x8090, 0x80e0],
+        )
+    } else {
         return;
-    }
-    let h = unsafe { GetModuleHandleA(b"DXP3Mod.dll\0".as_ptr()) } as usize;
+    };
+    let h = unsafe { GetModuleHandleA(dll.as_ptr()) } as usize;
     if h == 0 {
         return;
     }
-    let offs: [usize; 15] = [0x10a0, 0x10f0, 0x95d0, 0x9620, 0x9670, 0x96c0, 0x9710, 0x9760, 0x97b0, 0x9800, 0x9890, 0x98e0, 0x9960, 0x99b0, 0x9a00];
     for o in offs {
         let f: extern "system" fn() = unsafe { std::mem::transmute(h + o) };
         f();
