@@ -814,7 +814,7 @@ pub extern "C" fn metamap_host_publish_now() -> i32 {
         None => return 0,
     };
     let state = unsafe { *(backend.2 as *const usize).add(1) };
-    let h64 = unsafe { state_hash(state) };
+    let h64 = if backend.0 == Backend::Dxp2 { unsafe { state_hash(state) } } else { 0 };
     let h32 = (h64 ^ (h64 >> 32)) as u32;
     let bytes = match metamap_capture() {
         Some(b) if b.len() > 16 => b,
@@ -850,7 +850,7 @@ pub extern "C" fn metamap_sync_info(buf: *mut u8, len: usize) -> i32 {
         ROLE_CLIENT => "client",
         _ => "off",
     };
-    let (h64, h32) = match campaign_backend().map(|b| unsafe { state_hash(*(b.2 as *const usize).add(1)) }) {
+    let (h64, h32) = match campaign_backend().map(|b| if b.0 == Backend::Dxp2 { unsafe { state_hash(*(b.2 as *const usize).add(1)) } } else { 0 }) {
         Some(v) => (v, (v ^ (v >> 32)) as u32),
         None => (0, 0),
     };
