@@ -18,7 +18,6 @@ Work in progress. Standalone mod for Warhammer 40,000: Dawn of War - Definitive 
 - `src/` - Rust crate (`kronus-coop-mod`, cdylib `KronusCoopMod.dll`). `lib.rs` - module exports and backend proxy; `metamap.rs` - campaign state capture/apply, sync; `ui.rs` - UI hook (`UI::ScreenManager::Update`), "Кооператив" button, `CoopMenu` screen, field reading, `coop_request.txt`.
 - `mod/` - module definitions and data copied into the game folder (including `KronusCoop\Data\art\ui\screens\mainmenu.screen` and `coopmenu.screen`).
 - `ui/` - `.screen` overrides (source copies) and the former C++ UI hook sources kept as a reference (ported to `src/ui.rs`, not built anymore).
-- `tools/metamap/` - Python helpers for the campaign save format (Chunky reader/patcher).
 - `build.ps1` - build and install script.
 
 ## Build

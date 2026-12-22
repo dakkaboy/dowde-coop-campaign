@@ -12,3 +12,6 @@ scratch/
 __pycache__/
 ui/src/*.dll
 
+
+tools/
+
