@@ -34,6 +34,7 @@ static JOIN_SENT: AtomicU32 = AtomicU32::new(0);
 static START_SENT: AtomicU32 = AtomicU32::new(0);
 static PENDING_START: AtomicU32 = AtomicU32::new(0);
 static READY_DONE: AtomicU32 = AtomicU32::new(0);
+static SIM_REMOTE: AtomicU32 = AtomicU32::new(0);
 static CAMP_HOOKED: AtomicU32 = AtomicU32::new(0);
 static PENDING_CAMPAIGN: Mutex<Option<String>> = Mutex::new(None);
 static SESSIONS: Mutex<Vec<(String, [usize; 2])>> = Mutex::new(Vec::new());
@@ -327,6 +328,9 @@ unsafe fn set_slot_remote(w40k: usize, app: usize, idx: usize, name: &str, race:
     *((slot + 0x38) as *mut u64) = n as u64;
     *((slot + 0x40) as *mut u64) = 15;
     *((slot + 0xc4) as *mut u8) = 1;
+    *((slot + 0xa8) as *mut u64) = 0xA71A01;
+    *((slot + 0xb8) as *mut u64) = 0xA71A02;
+    SIM_REMOTE.store(1, Ordering::Relaxed);
 }
 
 unsafe fn human_slots(w40k: usize, app: usize) -> (usize, [u32; 8]) {
@@ -570,9 +574,48 @@ unsafe fn tick() {
     }
     if mode == MODE_HOST && stage == 5 {
         let t = TICKS.fetch_add(1, Ordering::Relaxed) + 1;
-        if t % 200 == 0 {
-            let appimpl = read_u64(app + 8);
-            log(&format!("host stage5: t={} app_game_start={}", t, *((appimpl + 0x2180) as *const u64)));
+        let appimpl = read_u64(app + 8);
+        let started = read_u64(appimpl + 0x2180);
+        if SIM_REMOTE.load(Ordering::Relaxed) == 0 {
+            if t % 400 == 0 {
+                log(&format!("host stage5: t={} app_game_start={} (real peers)", t, started));
+            }
+            return;
+        }
+        if t == 400 || t == 600 || t == 900 {
+            let ctrl = if *((appimpl + 0x280) as *const u32) == 1 { read_u64(appimpl + 0x278) } else { 0 };
+            log(&format!("host stage5: t={} app_game_start={} ctrl={:x}", t, started, ctrl));
+            if ctrl != 0 && started != 0 {
+                let state = read_u64(ctrl + 0x20);
+                let mut checksum: u32 = 0;
+                if state != 0 {
+                    let head = read_u64(state + 0xe0);
+                    let mut node = read_u64(head);
+                    let mut guard = 0;
+                    while node != 0 && node != head && guard < 16 {
+                        let nil = *((node + 0x19) as *const u8);
+                        let key = *((node + 0x1c) as *const u32);
+                        let val = *((node + 0x20) as *const u32);
+                        log(&format!("host stage5: e0 node={:x} nil={} key={:x} val={:08x}", node, nil, key, val));
+                        if nil == 0 {
+                            checksum = val;
+                            break;
+                        }
+                        let left = read_u64(node);
+                        let right = read_u64(node + 0x10);
+                        node = if left != 0 && left != head { left } else if right != 0 && right != head { right } else { head };
+                        guard += 1;
+                    }
+                }
+                let mut msg = [0usize; 8];
+                *((msg.as_mut_ptr() as usize + 8) as *mut u32) = checksum;
+                let f: extern "system" fn(usize, usize, usize) = std::mem::transmute(w40k + 0xcc4d10);
+                f(ctrl, msg.as_ptr() as usize, 0xA71A01);
+                log(&format!("host stage5: fake remote peer finished loading sent checksum={:08x}", checksum));
+            }
+        }
+        if t % 400 == 0 {
+            log(&format!("host stage5: t={} app_game_start={}", t, started));
         }
         return;
     }
