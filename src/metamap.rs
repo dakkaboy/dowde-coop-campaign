@@ -591,6 +591,9 @@ pub fn metamap_capture() -> Option<Vec<u8>> {
             return None;
         }
     };
+    if let Ok(mut g) = CAPTURE_PATH.lock() {
+        *g = Some(path.clone());
+    }
     let data = std::fs::read(&path).ok();
     let _ = std::fs::remove_file(&path);
     match &data {
@@ -601,11 +604,17 @@ pub fn metamap_capture() -> Option<Vec<u8>> {
 }
 
 pub fn metamap_apply_now(bytes: &[u8]) -> bool {
-    let (kind, _, _) = match campaign_backend() {
-        Some(v) => v,
+    let kind = match campaign_backend() {
+        Some((k, _, _)) => k,
         None => {
-            log_line("apply: no active campaign backend");
-            return false;
+            if unsafe { module_base(&b"DXP2Mod.dll\0"[..]) } != 0 {
+                Backend::Dxp2
+            } else if unsafe { module_base(&b"DXP3Mod.dll\0"[..]) } != 0 {
+                Backend::Dxp3
+            } else {
+                log_line("apply: no active campaign backend");
+                return false;
+            }
         }
     };
     let dir = resolve_saves_dir(kind);
@@ -617,6 +626,21 @@ pub fn metamap_apply_now(bytes: &[u8]) -> bool {
     if std::fs::write(&file, bytes).is_err() {
         log_line(&format!("apply: write failed {}", file.display()));
         return false;
+    }
+    let mut extra = Vec::new();
+    if let Some(root) = profiles_root() {
+        let prof = root.join(active_profile_name().unwrap_or_else(|| "Profile1".to_string()));
+        if let Ok(rd) = std::fs::read_dir(&prof) {
+            for e in rd.flatten() {
+                let d = e.path().join("Singleplayer").join("SaveGames");
+                if d.is_dir() && d != dir {
+                    let f = d.join(MIRROR_NAME);
+                    if std::fs::write(&f, bytes).is_ok() {
+                        extra.push(f);
+                    }
+                }
+            }
+        }
     }
     let base = w40k_base();
     if base == 0 {
@@ -683,6 +707,17 @@ fn poll_command() {
             }
             Err(e) => log_line(&format!("cmd apply: read error {}", e)),
         },
+        (Some(cmd), _) if cmd == "win" || cmd == "lose" => {
+            let win = cmd == "win";
+            let ctx = ATTACK_CTX.lock().ok().and_then(|g| *g);
+            match ctx {
+                Some((terr, race)) => {
+                    log_line(&format!("cmd result {}: ctx terr={} race={}", if win { "win" } else { "lose" }, terr, race));
+                    apply_battle_result(win, terr, race);
+                }
+                None => log_line("cmd result: no attack ctx"),
+            }
+        }
         _ => log_line("cmd: unknown"),
     }
 }
@@ -691,6 +726,7 @@ fn tick_body() {
     if IN_HOOK.swap(true, Ordering::SeqCst) {
         return;
     }
+    process_pending_result();
     apply_pending();
     let n = POLL_TICK.fetch_add(1, Ordering::Relaxed);
     if n % 12 == 0 {
@@ -825,7 +861,8 @@ pub fn ensure_init() -> bool {
         } else {
             true
         };
-        log_line(&format!("ensure_init hook={} role={} backend={}", ok, role, campaign_backend().map(|(k, b, _)| format!("{:?}@{:x}", k, b)).unwrap_or_else(|| "none".into())));
+        let hooks = ensure_result_hooks();
+        log_line(&format!("ensure_init hook={} result_hooks={}/{} role={} backend={}", ok, hooks.0, hooks.1, role, campaign_backend().map(|(k, b, _)| format!("{:?}@{:x}", k, b)).unwrap_or_else(|| "none".into())));
         ok
     })
 }
@@ -1404,6 +1441,343 @@ pub extern "C" fn cmp_apply_delta_export(path_in: *const u8, path_out: *const u8
         return 0;
     }
     delta.changes.len() as i32
+}
+
+const DXP2_SET_TEAM_WIN: usize = 0x114CE0;
+const DXP2_SET_PLAYER_LOSE: usize = 0x114C30;
+const DXP2_PLAYER_TEAM: usize = 0x16F0D0;
+
+static ATTACK_CTX: Mutex<Option<(i32, u32)>> = Mutex::new(None);
+static ATTACK_DONE: AtomicBool = AtomicBool::new(false);
+static PENDING_RESULT: Mutex<Option<(usize, bool)>> = Mutex::new(None);
+static CAPTURE_PATH: Mutex<Option<PathBuf>> = Mutex::new(None);
+
+fn active_mod_name() -> Option<String> {
+    let mut it = std::env::args().skip(1);
+    while let Some(a) = it.next() {
+        if a.eq_ignore_ascii_case("-modname") {
+            return it.next();
+        }
+    }
+    None
+}
+
+fn active_saves_dir() -> PathBuf {
+    if let (Some(root), Some(prof), Some(m)) = (profiles_root(), active_profile_name(), active_mod_name()) {
+        let d = root.join(prof).join(m).join("Singleplayer").join("SaveGames");
+        if d.is_dir() {
+            return d;
+        }
+    }
+    if let Some(d) = CAPTURE_PATH.lock().ok().and_then(|g| g.clone()).and_then(|p| p.parent().map(|x| x.to_path_buf())) {
+        return d;
+    }
+    resolve_saves_dir(Backend::Dxp2)
+}
+
+fn process_pending_result() {
+    let pend = match PENDING_RESULT.lock() {
+        Ok(mut g) => g.take(),
+        Err(_) => None,
+    };
+    let (player, lose) = match pend {
+        Some((p, l)) => (p, l),
+        None => return,
+    };
+    let ctx = match ATTACK_CTX.lock().ok().and_then(|g| *g) {
+        Some(c) => c,
+        None => {
+            log_line(&format!("battle result: {}(player={:x}) ignored, no attack ctx", if lose { "World_SetPlayerLose" } else { "World_SetTeamWin" }, player));
+            return;
+        }
+    };
+    let team = unsafe { dxp2_player_team(player) };
+    let win = if lose { team != 0 } else { team == 0 };
+    if lose && team != 0 {
+        log_line(&format!("battle result: World_SetPlayerLose player={:x} team={} (non-human, ignored)", player, team));
+        return;
+    }
+    if ATTACK_DONE.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    log_line(&format!("battle result: {}(player={:x}) team={} -> {}", if lose { "World_SetPlayerLose" } else { "World_SetTeamWin" }, player, team, if win { "WIN" } else { "LOSE" }));
+    apply_battle_result(win, ctx.0, ctx.1);
+    log_line("battle result: applied");
+}
+
+fn scenario_territory(scenario: &str) -> i32 {
+    match scenario.to_ascii_lowercase().as_str() {
+        "4p_ariel_highlands" => 3,
+        "4p_deimos_peninsula" | "4p_deimos_peninsula_attack_skirmish" => 23,
+        "4p_eres_badlands" => 17,
+        "4p_janus_savannah" => 15,
+        "4p_murad_swamplands" => 24,
+        "4p_north_vandea" | "4p_north_vandea_attack_skirmish" => 2,
+        "4p_ores_tashn" | "4p_ores_tashn_attack_skirmish" => 6,
+        "4p_panrea_lowlands" => 4,
+        "4p_the_green_coast" | "4p_the_green_coast_attack_skirmish" => 18,
+        "4p_tyrea" | "4p_tyrea_attack_skirmish" => 0,
+        "4p_van_de_mar_mountains" => 12,
+        "4p_victory_bay" | "4p_victory_bay_attack_skirmish" => 9,
+        "5p_aceria_forests" => 19,
+        "6p_agamar_desert" => 10,
+        "6p_hyperion_peaks" => 14,
+        "6p_orestan_plains" => 8,
+        "6p_pavonian_heartland" => 13,
+        "6p_pavonis" => 7,
+        "6p_rhean_floodlands" => 21,
+        "6p_vandea_coast" => 5,
+        "6p_western_barrens" => 11,
+        "8p_demes_northlands" => 1,
+        "8p_morriah_coast" => 20,
+        "8p_rhean_jungle" => 22,
+        "8p_thurabis_plateau" => 16,
+        "cl_eres_badlands" => 17,
+        "cl_hyperion_peaks" => 14,
+        "cl_pavonis" => 7,
+        "cl_vandea_coast" => 5,
+        "stronghold_chaos_marines" => 23,
+        "stronghold_eldar" => 0,
+        "stronghold_imperial_guard" => 9,
+        "stronghold_necron" => 16,
+        "stronghold_ork" => 18,
+        "stronghold_space_marines" => 2,
+        "stronghold_tau" => 6,
+        _ => -1,
+    }
+}
+
+pub fn campaign_attack_begin(scenario: &str) -> Option<(i32, u32)> {
+    ATTACK_DONE.store(false, Ordering::SeqCst);
+    let mut race: u32 = 0xFFFF_FFFF;
+    let mut terr: i32 = -1;
+    if let Some((Backend::Dxp2, _base, holder)) = campaign_backend() {
+        unsafe {
+            let state = *(holder as *const usize).add(1);
+            if state != 0 {
+                race = *(state as *const u32).add(0x14 / 4);
+                let begin = read_u64(state + 0x108);
+                let end = read_u64(state + 0x110);
+                let n = if end > begin { ((end - begin) / 8) as i32 } else { 0 };
+                let t = *(state as *const i32).add(0x128 / 4);
+                if t >= 0 && t < n {
+                    terr = t;
+                }
+            }
+        }
+    }
+    if terr < 0 {
+        terr = scenario_territory(scenario);
+    }
+    if let Ok(v) = std::env::var("KRONUS_ATTACK_TERR") {
+        if let Ok(x) = v.trim().parse::<i32>() {
+            terr = x;
+        }
+    }
+    if terr < 0 || race == 0xFFFF_FFFF {
+        log_line(&format!("attack ctx: scenario=[{}] skipped (terr={} race={:x})", scenario, terr, race));
+        if let Ok(mut g) = ATTACK_CTX.lock() {
+            *g = None;
+        }
+        return None;
+    }
+    if let Ok(mut g) = ATTACK_CTX.lock() {
+        *g = Some((terr, race));
+    }
+    log_line(&format!("attack ctx: scenario=[{}] terr={} race={}", scenario, terr, race));
+    Some((terr, race))
+}
+
+unsafe fn dxp2_player_team(player: usize) -> u32 {
+    let base = module_base(&b"DXP2Mod.dll\0"[..]);
+    if base == 0 || player == 0 {
+        return 0xFFFF_FFFF;
+    }
+    let f: extern "system" fn(usize) -> u32 = std::mem::transmute(base + DXP2_PLAYER_TEAM);
+    f(player)
+}
+
+fn newest_save(dir: &Path) -> Option<PathBuf> {
+    let rd = std::fs::read_dir(dir).ok()?;
+    let mut best: Option<(u128, PathBuf)> = None;
+    for e in rd.flatten() {
+        let p = e.path();
+        let name = p.file_name().and_then(|s| s.to_str()).unwrap_or("");
+        if !name.starts_with("savegame") || !name.ends_with(".cmp") {
+            continue;
+        }
+        let mt = e.metadata().ok().and_then(|m| m.modified().ok()).and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_nanos()).unwrap_or(0);
+        if best.as_ref().map(|b| mt >= b.0).unwrap_or(true) {
+            best = Some((mt, p));
+        }
+    }
+    best.map(|b| b.1)
+}
+
+fn persist_result(win: bool, terr: i32, race: u32, bytes: Option<Vec<u8>>) {
+    if !win {
+        log_line("battle result: defeat, no capture; save untouched");
+        return;
+    }
+    let dir = active_saves_dir();
+    let save = match newest_save(&dir) {
+        Some(s) => s,
+        None => {
+            log_line(&format!("battle result: no savegame in {}", dir.display()));
+            return;
+        }
+    };
+    let data = match bytes {
+        Some(b) => Some(b),
+        None => std::fs::read(&save).ok().map(|mut d| {
+            set_territory_owner(&mut d, terr as usize, race);
+            d
+        }),
+    };
+    let data = match data {
+        Some(d) => d,
+        None => {
+            log_line("battle result: no bytes to write");
+            return;
+        }
+    };
+    let ok = atomic_write(&save, &data);
+    let owners = territory_owners(&data);
+    let now = owners.as_ref().and_then(|o| o.get(terr as usize).copied());
+    log_line(&format!("battle result: win={} terr={} race={} wrote={} file={} owner_now={:?}", win, terr, race, ok, save.display(), now));
+}
+
+fn apply_battle_result(win: bool, terr: i32, race: u32) {
+    let mut bytes: Option<Vec<u8>> = None;
+    if let Some((Backend::Dxp2, _base, holder)) = campaign_backend() {
+        unsafe {
+            let state = *(holder as *const usize).add(1);
+            if state != 0 {
+                let begin = read_u64(state + 0x108);
+                let end = read_u64(state + 0x110);
+                let n = if end > begin { ((end - begin) / 8) as i32 } else { 0 };
+                if win && terr >= 0 && terr < n {
+                    let rec = read_u64(begin + terr as usize * 8);
+                    if rec != 0 {
+                        *(rec as *mut u32) = race;
+                        *(state as *mut u8).add(0x40) = 1;
+                        log_line(&format!("battle result: in-memory capture terr={} -> race={}", terr, race));
+                    }
+                }
+                *(state as *mut i32).add(0x128 / 4) = -1;
+                *(state as *mut i32).add(0x12c / 4) = -1;
+                *(state as *mut u32).add(0x130 / 4) = 0;
+                *(state as *mut u32).add(0x134 / 4) = 0;
+                *(state as *mut i32).add(0x58 / 4) = -1;
+                *(state as *mut u32).add(0x50 / 4) = 0xFFFF_FFFF;
+                *(state as *mut u32).add(0x54 / 4) = 0xFFFF_FFFF;
+            }
+        }
+        if win {
+            bytes = metamap_capture();
+        }
+    }
+    persist_result(win, terr, race, bytes);
+    log_line("battle result: applied");
+}
+
+extern "system" fn dxp2_on_win(player: usize) {
+    if let Ok(mut g) = PENDING_RESULT.lock() {
+        if g.is_none() {
+            *g = Some((player, false));
+        }
+    }
+}
+
+extern "system" fn dxp2_on_lose(player: usize) {
+    if let Ok(mut g) = PENDING_RESULT.lock() {
+        if g.is_none() {
+            *g = Some((player, true));
+        }
+    }
+}
+
+unsafe fn hook_dxp2(base: usize, rva: usize, replace_len: usize, rec: usize, tag: &str) -> bool {
+    let fnaddr = base + rva;
+    let mem = VirtualAlloc(std::ptr::null_mut(), 0x200, 0x3000, PAGE_EXECUTE_READWRITE) as *mut u8;
+    if mem.is_null() {
+        return false;
+    }
+    let tramp = mem;
+    std::ptr::copy_nonoverlapping(fnaddr as *const u8, tramp, replace_len);
+    let mut t = replace_len;
+    *tramp.add(t) = 0x48;
+    *tramp.add(t + 1) = 0xB8;
+    std::ptr::write_unaligned(tramp.add(t + 2) as *mut u64, (fnaddr + replace_len) as u64);
+    t += 10;
+    *tramp.add(t) = 0xFF;
+    *tramp.add(t + 1) = 0xE0;
+    let stub = mem.add(0x100);
+    let mut s = 0usize;
+    let put = |bytes: &[u8], s: &mut usize| {
+        std::ptr::copy_nonoverlapping(bytes.as_ptr(), stub.add(*s), bytes.len());
+        *s += bytes.len();
+    };
+    put(&[0x51, 0x52, 0x41, 0x50], &mut s);
+    put(&[0x48, 0x83, 0xEC, 0x20], &mut s);
+    put(&[0x48, 0x8B, 0x4C, 0x24, 0x38], &mut s);
+    put(&[0x48, 0xB8], &mut s);
+    std::ptr::write_unaligned(stub.add(s) as *mut u64, rec as u64);
+    s += 8;
+    put(&[0xFF, 0xD0], &mut s);
+    put(&[0x48, 0x83, 0xC4, 0x20], &mut s);
+    put(&[0x41, 0x58, 0x5A, 0x59], &mut s);
+    put(&[0x48, 0xB8], &mut s);
+    std::ptr::write_unaligned(stub.add(s) as *mut u64, tramp as u64);
+    s += 8;
+    put(&[0xFF, 0xE0], &mut s);
+    FlushInstructionCache(GetCurrentProcess(), mem as *const c_void, 0x200);
+    let mut old: u32 = 0;
+    if VirtualProtect(fnaddr as *mut c_void, replace_len, PAGE_EXECUTE_READWRITE, &mut old) == 0 {
+        return false;
+    }
+    let mut patch = [0u8; 32];
+    patch[0] = 0x48;
+    patch[1] = 0xB8;
+    std::ptr::write_unaligned(patch.as_mut_ptr().add(2) as *mut u64, stub as u64);
+    patch[10] = 0xFF;
+    patch[11] = 0xE0;
+    for i in 12..replace_len {
+        patch[i] = 0x90;
+    }
+    std::ptr::copy_nonoverlapping(patch.as_ptr(), fnaddr as *mut u8, replace_len);
+    FlushInstructionCache(GetCurrentProcess(), fnaddr as *const c_void, replace_len);
+    let mut dummy: u32 = 0;
+    VirtualProtect(fnaddr as *mut c_void, replace_len, old, &mut dummy);
+    let _ = tag;
+    true
+}
+
+static RESULT_HOOKS: AtomicBool = AtomicBool::new(false);
+
+pub fn ensure_result_hooks() -> (bool, bool) {
+    if RESULT_HOOKS.load(Ordering::SeqCst) {
+        return (true, true);
+    }
+    if std::env::var("KRONUS_NO_RESULT_HOOKS").is_ok() {
+        RESULT_HOOKS.store(true, Ordering::SeqCst);
+        log_line("result hooks: disabled by env");
+        return (false, false);
+    }
+    let base = unsafe { module_base(&b"DXP2Mod.dll\0"[..]) };
+    if base == 0 {
+        return (false, false);
+    }
+    let a = unsafe { hook_dxp2(base, DXP2_SET_TEAM_WIN, 15, dxp2_on_win as usize, "win") };
+    let b = unsafe { hook_dxp2(base, DXP2_SET_PLAYER_LOSE, 15, dxp2_on_lose as usize, "lose") };
+    if a && b {
+        RESULT_HOOKS.store(true, Ordering::SeqCst);
+        log_line(&format!("result hooks: installed win=1 lose=1 base={:x}", base));
+    } else if a || b {
+        RESULT_HOOKS.store(true, Ordering::SeqCst);
+        log_line(&format!("result hooks: partial win={} lose={} base={:x}", a, b, base));
+    }
+    (a, b)
 }
 
 #[cfg(test)]

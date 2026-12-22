@@ -196,6 +196,8 @@ extern "system" fn campaign_start_hook(app: usize) {
                 "campaign attack: scenario=[{}] -> request host room [{}]",
                 scen, mpname
             ));
+            let ctx = crate::metamap::campaign_attack_begin(&scen);
+            log(&format!("campaign attack ctx: {:?}", ctx));
             if let Ok(mut p) = PENDING_CAMPAIGN.lock() {
                 *p = Some(mpname);
             }
@@ -284,6 +286,7 @@ unsafe fn campaign_tick() {
 pub fn net_tick() {
     pin();
     unsafe {
+        crate::metamap::ensure_result_hooks();
         install_campaign_hook();
         campaign_tick();
         tick();
@@ -612,7 +615,9 @@ unsafe fn tick() {
         }
         log(&format!("campaign test: gs scenario set to [{}], calling sub_140bd6be0(app)", scen));
         call1(w40k + 0xbd6be0, app);
-        STAGE.store(8, Ordering::Relaxed);
+        MODE.store(MODE_HOST, Ordering::Relaxed);
+        STAGE.store(2, Ordering::Relaxed);
+        TICKS.store(0, Ordering::Relaxed);
         return;
     }
     if stage == 1 {
