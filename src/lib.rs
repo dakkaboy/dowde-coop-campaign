@@ -2,6 +2,7 @@
 
 mod metamap;
 mod net;
+mod syncnet;
 mod ui;
 
 use std::ffi::c_void;
