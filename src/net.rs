@@ -26,6 +26,7 @@ static MAXP: AtomicU32 = AtomicU32::new(2);
 static INITED: AtomicU32 = AtomicU32::new(0);
 static W40K: AtomicUsize = AtomicUsize::new(0);
 static HOST_FILTER: Mutex<String> = Mutex::new(String::new());
+static HOST_SCEN: Mutex<String> = Mutex::new(String::new());
 static PASSWORD: Mutex<String> = Mutex::new(String::new());
 static OBSERVER: AtomicUsize = AtomicUsize::new(0);
 static LIST_REQUESTED: AtomicU32 = AtomicU32::new(0);
@@ -341,7 +342,7 @@ unsafe fn human_slots(w40k: usize, app: usize) -> (usize, [u32; 8]) {
         if slot != 0 {
             let t = *(slot as *const u32);
             types[i] = t;
-            if t == 0 {
+            if t == 0 || t == 2 {
                 humans += 1;
             }
         }
@@ -374,6 +375,13 @@ unsafe fn tick() {
         };
         if let Ok(mut h) = HOST_FILTER.lock() {
             *h = host.clone();
+        }
+        if let Ok(mut s) = HOST_SCEN.lock() {
+            if host.to_ascii_lowercase().starts_with("coop_") {
+                *s = host.to_ascii_lowercase();
+            } else {
+                *s = SCENARIO.to_string();
+            }
         }
         if let Ok(mut p) = PASSWORD.lock() {
             *p = pass.clone();
@@ -482,9 +490,10 @@ unsafe fn tick() {
             return;
         }
         if mode == MODE_HOST {
+            let scen_name = HOST_SCEN.lock().map(|s| s.clone()).unwrap_or_else(|_| SCENARIO.to_string());
             let holder: [usize; 2] = [0, lobby];
-            let scen: Vec<u16> = SCENARIO.encode_utf16().chain(std::iter::once(0)).collect();
-            let len = SCENARIO.chars().count();
+            let scen: Vec<u16> = scen_name.encode_utf16().chain(std::iter::once(0)).collect();
+            let len = scen_name.chars().count();
             let wstr: [usize; 4] = [scen.as_ptr() as usize, 0, len, len];
             let maxp = MAXP.load(Ordering::Relaxed) as usize;
             let r = call4(
@@ -495,8 +504,8 @@ unsafe fn tick() {
                 0,
             );
             log(&format!(
-                "host: sub_140d13fb0({}) lobby={:x} profile={:x}",
-                r, lobby, profile
+                "host: sub_140d13fb0({}) scenario=[{}] lobby={:x} profile={:x}",
+                r, scen_name, lobby, profile
             ));
             TICKS.store(0, Ordering::Relaxed);
             STAGE.store(2, Ordering::Relaxed);
@@ -519,6 +528,9 @@ unsafe fn tick() {
         if humans >= 2 && t >= 60 && START_SENT.load(Ordering::Relaxed) == 0 {
             START_SENT.store(1, Ordering::Relaxed);
             set_slot_race(w40k, app, 0, "space_marines");
+            if *((call2(w40k + 0xbf7cf0, call1(w40k + 0xbd6c70, app), 1)) as *const u32) == 2 {
+                set_slot_race(w40k, app, 1, "space_marines");
+            }
             let mut ev = [0usize; 8];
             let ctor: extern "system" fn(usize, u32, usize) = std::mem::transmute(w40k + 0xd28e00);
             ctor(ev.as_mut_ptr() as usize, 0xc, 0);
