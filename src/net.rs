@@ -311,8 +311,10 @@ unsafe fn set_slot_race(w40k: usize, app: usize, idx: usize, race: &str) {
     let b = race.as_bytes();
     let func: extern "system" fn(usize, *const u8, usize) = std::mem::transmute(w40k + 0x347150);
     func(slot + 0x28, b.as_ptr(), b.len());
+    let early = std::env::var("KRONUS_FAKE_EARLY").map(|v| v.trim() == "1" || v.eq_ignore_ascii_case("true")).unwrap_or(false);
     *((slot + 0xa0) as *mut u64) = 0;
     *((slot + 0xc4) as *mut u8) = 1;
+    *((slot + 0xa8) as *mut u64) = if early { 1 } else { 0 };
 }
 
 fn race_id(race: &str) -> u64 {
@@ -745,11 +747,15 @@ unsafe fn tick() {
         if ctrl != 0 {
             unsafe { fake_peer_tick(w40k, ctrl, "stage5"); }
         }
-        if FAKE_LOADED.load(Ordering::Relaxed) == 0 && started != 0 && t >= 200 {
+        let early = std::env::var("KRONUS_FAKE_EARLY").map(|v| v.trim() == "1" || v.eq_ignore_ascii_case("true")).unwrap_or(false);
+        let trigger_t = if early { 10 } else { 200 };
+        if FAKE_LOADED.load(Ordering::Relaxed) == 0 && started != 0 && t >= trigger_t {
             if ctrl != 0 {
                 let state = read_u64(ctrl + 0x20);
                 let mut checksum: u32 = 0;
-                if state != 0 {
+                if early {
+                    checksum = fake_checksum_override().unwrap_or(0);
+                } else if state != 0 {
                     let head = read_u64(state + 0xe0);
                     let mut node = read_u64(head);
                     let mut guard = 0;
@@ -767,14 +773,19 @@ unsafe fn tick() {
                         guard += 1;
                     }
                 }
-                if fake_checksum_override().is_some() {
-                    checksum = fake_checksum_override().unwrap();
+                if !early {
+                    if fake_checksum_override().is_some() {
+                        checksum = fake_checksum_override().unwrap();
+                    }
                 }
+                let remote_checksum: u32 = if early { 0 } else { checksum };
+                let local_checksum: u32 = if early { fake_checksum_override().unwrap_or(0) } else { checksum };
                 {
                 let mut msg = [0usize; 8];
-                *((msg.as_mut_ptr() as usize + 8) as *mut u32) = checksum;
+                *((msg.as_mut_ptr() as usize + 8) as *mut u32) = remote_checksum;
                 let f: extern "system" fn(usize, usize, usize) = std::mem::transmute(w40k + 0xcc4d10);
                 f(ctrl, msg.as_ptr() as usize, 0xA71A01);
+                *((msg.as_mut_ptr() as usize + 8) as *mut u32) = local_checksum;
                 let gs = call1(w40k + 0xbd6c70, app);
                 let n = if gs != 0 { call1(w40k + 0xbf69f0, gs) } else { 0 };
                 let mut zero_ai = false;
@@ -795,7 +806,7 @@ unsafe fn tick() {
                     log("host stage5: fake AI load sent pid=0");
                 }
                 FAKE_LOADED.store(1, Ordering::Relaxed);
-                log(&format!("host stage5: fake remote peer finished loading sent t={} checksum={:08x}", t, checksum));
+                log(&format!("host stage5: fake remote peer finished loading sent t={} checksum={:08x} local_checksum={:08x} early={}", t, remote_checksum, local_checksum, early));
                 }
             }
         }

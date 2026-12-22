@@ -1449,7 +1449,7 @@ const DXP2_PLAYER_TEAM: usize = 0x16F0D0;
 
 static ATTACK_CTX: Mutex<Option<(i32, u32)>> = Mutex::new(None);
 static ATTACK_DONE: AtomicBool = AtomicBool::new(false);
-static PENDING_RESULT: Mutex<Option<(usize, bool)>> = Mutex::new(None);
+static PENDING_RESULT: Mutex<Option<(u32, bool)>> = Mutex::new(None);
 static CAPTURE_PATH: Mutex<Option<PathBuf>> = Mutex::new(None);
 
 fn active_mod_name() -> Option<String> {
@@ -1480,27 +1480,26 @@ fn process_pending_result() {
         Ok(mut g) => g.take(),
         Err(_) => None,
     };
-    let (player, lose) = match pend {
+    let (team, lose) = match pend {
         Some((p, l)) => (p, l),
         None => return,
     };
     let ctx = match ATTACK_CTX.lock().ok().and_then(|g| *g) {
         Some(c) => c,
         None => {
-            log_line(&format!("battle result: {}(player={:x}) ignored, no attack ctx", if lose { "World_SetPlayerLose" } else { "World_SetTeamWin" }, player));
+            log_line(&format!("battle result: {}(team={}) ignored, no attack ctx", if lose { "World_SetPlayerLose" } else { "World_SetTeamWin" }, team));
             return;
         }
     };
-    let team = unsafe { dxp2_player_team(player) };
     let win = if lose { team != 0 } else { team == 0 };
     if lose && team != 0 {
-        log_line(&format!("battle result: World_SetPlayerLose player={:x} team={} (non-human, ignored)", player, team));
+        log_line(&format!("battle result: World_SetPlayerLose team={} (non-human, ignored)", team));
         return;
     }
     if ATTACK_DONE.swap(true, Ordering::SeqCst) {
         return;
     }
-    log_line(&format!("battle result: {}(player={:x}) team={} -> {}", if lose { "World_SetPlayerLose" } else { "World_SetTeamWin" }, player, team, if win { "WIN" } else { "LOSE" }));
+    log_line(&format!("battle result: {}(team={}) -> {}", if lose { "World_SetPlayerLose" } else { "World_SetTeamWin" }, team, if win { "WIN" } else { "LOSE" }));
     apply_battle_result(win, ctx.0, ctx.1);
     log_line("battle result: applied");
 }
@@ -1682,17 +1681,19 @@ fn apply_battle_result(win: bool, terr: i32, race: u32) {
 }
 
 extern "system" fn dxp2_on_win(player: usize) {
+    let team = unsafe { dxp2_player_team(player) };
     if let Ok(mut g) = PENDING_RESULT.lock() {
         if g.is_none() {
-            *g = Some((player, false));
+            *g = Some((team, false));
         }
     }
 }
 
 extern "system" fn dxp2_on_lose(player: usize) {
+    let team = unsafe { dxp2_player_team(player) };
     if let Ok(mut g) = PENDING_RESULT.lock() {
         if g.is_none() {
-            *g = Some((player, true));
+            *g = Some((team, true));
         }
     }
 }
@@ -1720,7 +1721,7 @@ unsafe fn hook_dxp2(base: usize, rva: usize, replace_len: usize, rec: usize, tag
     };
     put(&[0x51, 0x52, 0x41, 0x50], &mut s);
     put(&[0x48, 0x83, 0xEC, 0x20], &mut s);
-    put(&[0x48, 0x8B, 0x4C, 0x24, 0x38], &mut s);
+    put(&[0x48, 0x8B, 0x4C, 0x24, 0x30], &mut s);
     put(&[0x48, 0xB8], &mut s);
     std::ptr::write_unaligned(stub.add(s) as *mut u64, rec as u64);
     s += 8;
