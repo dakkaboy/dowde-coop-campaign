@@ -120,6 +120,17 @@ fn wstring_from(buf: &[u8]) -> String {
     }
 }
 
+fn fake_checksum_override() -> Option<u32> {
+    static OVERRIDE: OnceLock<Option<u32>> = OnceLock::new();
+    *OVERRIDE.get_or_init(|| {
+        std::env::var("KRONUS_FAKE_CHECK").ok().and_then(|s| {
+            let t = s.trim();
+            let t = t.strip_prefix("0x").or_else(|| t.strip_prefix("0X")).unwrap_or(t);
+            u32::from_str_radix(t, 16).ok()
+        })
+    })
+}
+
 static OBS_VTABLE: OnceLock<[usize; 2]> = OnceLock::new();
 
 extern "system" fn obs_cb(_obs: *mut c_void, evt: usize) -> usize {
@@ -364,8 +375,73 @@ unsafe fn set_slot_ai(w40k: usize, app: usize, idx: usize, name: &str, race: &st
     *((slot + 0xa0) as *mut u64) = 0;
     *((slot + 0x48) as *mut u8) = 1;
     *((slot + 0xc4) as *mut u8) = 1;
-    *((slot + 0xa8) as *mut u64) = (0xA72A00 + idx) as u64;
-    *((slot + 0xb8) as *mut u64) = (0xA72B00 + idx) as u64;
+    *((slot + 0xa8) as *mut u64) = 0;
+    *((slot + 0xb8) as *mut u64) = 0;
+}
+
+unsafe fn fake_peer_tick(w40k: usize, ctrl: usize, tag: &str) {
+    static FOUND: AtomicU32 = AtomicU32::new(0);
+    static REPORTED: AtomicU32 = AtomicU32::new(0);
+    let state = read_u64(ctrl + 0x20);
+    if state == 0 {
+        return;
+    }
+    let wrapper = read_u64(state + 0xa8);
+    if wrapper == 0 {
+        return;
+    }
+    let mut p2p = 0usize;
+    let mut off = 0usize;
+    while off < 0xe0 {
+        let p = read_u64(wrapper + off);
+        if p != 0 && read_u64(p) == w40k + 0x1340250 {
+            p2p = p;
+            break;
+        }
+        off += 8;
+    }
+    if p2p == 0 {
+        return;
+    }
+    let head = read_u64(p2p + 0xb0);
+    if head == 0 {
+        return;
+    }
+    let mut node = read_u64(head);
+    let mut guard = 0;
+    let mut desc = String::new();
+    while node != head && node != 0 && guard < 16 {
+        let id = *(node.wrapping_add(0x10) as *const u32);
+        let fp = node.wrapping_add(0x18) as *mut u32;
+        let fr = *fp;
+        desc.push_str(&format!("[{}:{:x}]", id, fr));
+        *fp = 0x3fff_ffff;
+        node = read_u64(node);
+        guard += 1;
+    }
+    if !desc.is_empty() && REPORTED.swap(1, Ordering::Relaxed) == 0 {
+        log(&format!("fake peer keepalive nodes={}", desc));
+    }
+    let _ = FOUND.load(Ordering::Relaxed);
+    let _ = tag;
+}
+
+fn defender_race(scen: &str) -> &'static str {
+    if scen.contains("stronghold_eldar") {
+        "eldar_race"
+    } else if scen.contains("stronghold_imperial_guard") {
+        "guard_race"
+    } else if scen.contains("stronghold_ork") {
+        "ork_race"
+    } else if scen.contains("stronghold_necron") {
+        "necron_race"
+    } else if scen.contains("stronghold_space_marines") {
+        "space_marine_race"
+    } else if scen.contains("stronghold_tau") {
+        "tau_race"
+    } else {
+        "chaos_marine_race"
+    }
 }
 
 unsafe fn add_ai_slots(w40k: usize, app: usize, race: &str) {
@@ -495,8 +571,20 @@ unsafe fn tick() {
     }
     if stage >= 1 && PENDING_START.swap(0, Ordering::Relaxed) == 1 {
         set_slot_race(w40k, app, 0, "space_marine_race");
-        set_slot_remote(w40k, app, 1, "Aria", "space_marine_race");
-        add_ai_slots(w40k, app, "chaos_marine_race");
+        let gs = call1(w40k + 0xbd6c70, app);
+        let n = if gs != 0 { call1(w40k + 0xbf69f0, gs) } else { 0 };
+        let scen_key = HOST_SCEN.lock().map(|s| s.clone()).unwrap_or_else(|_| SCENARIO.to_string());
+        let def_race = defender_race(&scen_key);
+        if n >= 2 {
+            for i in 1..n {
+                if i == n - 1 {
+                    set_slot_remote(w40k, app, i, "Aria", "space_marine_race");
+                } else {
+                    set_slot_ai(w40k, app, i, "AI Defender", def_race);
+                }
+            }
+        }
+        log(&format!("setup: scen={} defender={}", scen_key, def_race));
         let mut ev = [0usize; 8];
         let ctor: extern "system" fn(usize, u32, usize) = std::mem::transmute(w40k + 0xd28e00);
         ctor(ev.as_mut_ptr() as usize, 0xc, 0);
@@ -592,7 +680,8 @@ unsafe fn tick() {
             if *((call2(w40k + 0xbf7cf0, call1(w40k + 0xbd6c70, app), 1)) as *const u32) == 2 {
                 set_slot_race(w40k, app, 1, "space_marine_race");
             }
-            add_ai_slots(w40k, app, "chaos_marine_race");
+            let scen_key = HOST_SCEN.lock().map(|s| s.clone()).unwrap_or_else(|_| SCENARIO.to_string());
+            add_ai_slots(w40k, app, defender_race(&scen_key));
             let mut ev = [0usize; 8];
             let ctor: extern "system" fn(usize, u32, usize) = std::mem::transmute(w40k + 0xd28e00);
             ctor(ev.as_mut_ptr() as usize, 0xc, 0);
@@ -622,6 +711,13 @@ unsafe fn tick() {
                     f(handler, 0, 0, 0);
                     log(&format!("host: called ReadyToStartGame handler={:x} state_now={}", handler, *(handler.wrapping_add(0x228) as *const u32)));
                     READY_DONE.store(1, Ordering::Relaxed);
+                    let gs2 = call1(w40k + 0xbd6c70, app);
+                    let nslots = if gs2 != 0 { call1(w40k + 0xbf69f0, gs2) } else { 0 };
+                    if nslots == 2 {
+                        let scen_key = HOST_SCEN.lock().map(|s| s.clone()).unwrap_or_else(|_| SCENARIO.to_string());
+                        set_slot_ai(w40k, app, 1, "AI Defender", defender_race(&scen_key));
+                        log(&format!("host: 2-slot map, slot1 converted to AI ({})", defender_race(&scen_key)));
+                    }
                     call1(w40k + 0xbd6be0, app);
                     log("host: called sub_140bd6be0(app) to start app");
                     STAGE.store(5, Ordering::Relaxed);
@@ -640,8 +736,11 @@ unsafe fn tick() {
             }
             return;
         }
+        let ctrl = if *((appimpl + 0x280) as *const u32) == 1 { read_u64(appimpl + 0x278) } else { 0 };
+        if ctrl != 0 {
+            unsafe { fake_peer_tick(w40k, ctrl, "stage5"); }
+        }
         if FAKE_LOADED.load(Ordering::Relaxed) == 0 && started != 0 && t >= 200 {
-            let ctrl = if *((appimpl + 0x280) as *const u32) == 1 { read_u64(appimpl + 0x278) } else { 0 };
             if ctrl != 0 {
                 let state = read_u64(ctrl + 0x20);
                 let mut checksum: u32 = 0;
@@ -663,6 +762,9 @@ unsafe fn tick() {
                         guard += 1;
                     }
                 }
+                if fake_checksum_override().is_some() {
+                    checksum = fake_checksum_override().unwrap();
+                }
                 {
                 let mut msg = [0usize; 8];
                 *((msg.as_mut_ptr() as usize + 8) as *mut u32) = checksum;
@@ -670,6 +772,7 @@ unsafe fn tick() {
                 f(ctrl, msg.as_ptr() as usize, 0xA71A01);
                 let gs = call1(w40k + 0xbd6c70, app);
                 let n = if gs != 0 { call1(w40k + 0xbf69f0, gs) } else { 0 };
+                let mut zero_ai = false;
                 for i in 0..n.min(8) {
                     let slot = call2(w40k + 0xbf7cf0, gs, i);
                     if slot != 0 && *(slot as *const u32) == 1 {
@@ -677,8 +780,14 @@ unsafe fn tick() {
                         if pid != 0 {
                             f(ctrl, msg.as_ptr() as usize, pid);
                             log(&format!("host stage5: fake AI load sent slot={} pid={:x}", i, pid));
+                        } else {
+                            zero_ai = true;
                         }
                     }
+                }
+                if zero_ai {
+                    f(ctrl, msg.as_ptr() as usize, 0);
+                    log("host stage5: fake AI load sent pid=0");
                 }
                 FAKE_LOADED.store(1, Ordering::Relaxed);
                 log(&format!("host stage5: fake remote peer finished loading sent t={} checksum={:08x}", t, checksum));

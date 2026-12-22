@@ -1,0 +1,97 @@
+if Coop_DefenderRace == nil then
+  Coop_DefenderRace = "chaos_marine_race"
+end
+
+function Coop_IsEnemyIndex(i, n)
+  if n <= 1 then
+    return false
+  end
+  return i ~= 0 and i ~= n - 1
+end
+
+function Coop_IsEnemy(p)
+  local r = Player_GetRaceName(p)
+  if Coop_DefenderRace ~= "space_marine_race" then
+    return r == Coop_DefenderRace
+  end
+  local n = World_GetPlayerCount()
+  for i = 0, n - 1 do
+    if World_GetPlayerAt(i) == p then
+      return Coop_IsEnemyIndex(i, n)
+    end
+  end
+  return false
+end
+
+function Coop_TeamFix()
+  local n = World_GetPlayerCount()
+  for i = 0, n - 1 do
+    local p = World_GetPlayerAt(i)
+    if Coop_IsEnemy(p) then
+      Player_SetTeam(p, 1)
+    else
+      Player_SetTeam(p, 0)
+    end
+  end
+end
+
+function Coop_Start()
+  Coop_TeamFix()
+end
+
+function Coop_HumansAlive()
+  local n = World_GetPlayerCount()
+  for i = 0, n - 1 do
+    local p = World_GetPlayerAt(i)
+    if not Coop_IsEnemy(p) then
+      if Player_IsAlive(p) then
+        if Player_HasBuildingsExcept(p, {}) or Player_HasSquadsExcept(p, {}) then
+          return true
+        end
+      end
+    end
+  end
+  return false
+end
+
+function Coop_AllHumansDead()
+  return not Coop_HumansAlive()
+end
+
+function Coop_ApplyStubs()
+  if Coop_DefenderRace == nil then
+    Coop_DefenderRace = "chaos_marine_race"
+  end
+  MetaMap_GetPlayerRaceName = function() return "space_marine_race" end
+  MetaMap_GetAttackerRaceName = function() return "space_marine_race" end
+  MetaMap_GetDefenderRaceName = function() return Coop_DefenderRace end
+  MetaMap_GetAttackingTerritoryIndex = function() return 0 end
+  MetaMap_GetDefendingTerritoryIndex = function() return 0 end
+  MetaMap_GetTerritoryMilitaryStrength = function(idx) return 3 end
+  MetaMap_GetTerritoryOpponentCount = function(idx) return 1 end
+  MetaMap_GetTerritoryOpponentDifficulty = function(idx, n) return 1 end
+  MetaMap_GetAttackingRaceStartingEntitiesList = function(race) return {} end
+  MetaMap_GetRaceStartingSquadsList = function(race) return {} end
+  MetaMap_UpdatePlayerWargear = function(player) end
+  Setup_Player = function(idx, faction, race, team)
+    local n = World_GetPlayerCount()
+    if idx == nil or idx == 0 then
+      return World_GetPlayerAt(n - 1)
+    end
+    local cnt = n - 2
+    if cnt < 1 then
+      return World_GetPlayerAt(0)
+    end
+    local m = idx - 1
+    while m >= cnt do
+      m = m - cnt
+    end
+    return World_GetPlayerAt(m + 1)
+  end
+  Misc_PlayerTeamColor = function(p, c) end
+  Misc_ForceAutoSwitchTeamColor = function(p) end
+end
+
+function OnGameSetup()
+  Rule_AddOneShot(Coop_Start, 0.05)
+end

@@ -16,11 +16,20 @@ extern "system" {
     fn LoadLibraryA(name: *const u8) -> *mut c_void;
     fn GetProcAddress(module: *mut c_void, name: *const u8) -> *mut c_void;
     fn GetModuleFileNameA(module: *mut c_void, name: *mut u8, size: u32) -> u32;
+    fn GetModuleHandleA(name: *const u8) -> *mut c_void;
 }
 
 const VERSION: u32 = 0x30000;
 
 static ORIG_MODULE: OnceLock<usize> = OnceLock::new();
+
+#[used]
+#[link_section = ".CRT$XCU"]
+static EARLY_ORIG_LOAD: fn() = early_orig_load;
+
+fn early_orig_load() {
+    let _ = orig_module();
+}
 
 fn orig_dir() -> Vec<u8> {
     let mut buf = vec![0u8; 1024];
@@ -80,17 +89,35 @@ unsafe fn orig_fn(name: &[u8]) -> usize {
     GetProcAddress(module, name.as_ptr()) as usize
 }
 
+fn register_orig_libs() {
+    let name = target_module_name();
+    if name != b"DXP3Mod" {
+        return;
+    }
+    let h = unsafe { GetModuleHandleA(b"DXP3Mod.dll\0".as_ptr()) } as usize;
+    if h == 0 {
+        return;
+    }
+    let offs: [usize; 15] = [0x10a0, 0x10f0, 0x95d0, 0x9620, 0x9670, 0x96c0, 0x9710, 0x9760, 0x97b0, 0x9800, 0x9890, 0x98e0, 0x9960, 0x99b0, 0x9a00];
+    for o in offs {
+        let f: extern "system" fn() = unsafe { std::mem::transmute(h + o) };
+        f();
+    }
+}
+
 #[export_name = "?MemManagerOverloads@@3HA"]
 pub static MemManagerOverloads: u32 = 0;
 
 #[no_mangle]
 pub extern "C" fn GetDllVersion() -> u32 {
+    register_orig_libs();
     ui::ensure_init();
     VERSION
 }
 
 #[no_mangle]
 pub extern "C" fn GetDllInterface() -> usize {
+    register_orig_libs();
     ui::ensure_init();
     metamap::ensure_init();
     unsafe {
