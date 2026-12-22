@@ -212,6 +212,9 @@ extern "system" fn campaign_start_hook(app: usize) {
             let ctx = crate::metamap::campaign_attack_begin(&scen);
             log(&format!("campaign attack ctx: {:?}", ctx));
             *((gs + 0x1e12) as *mut u8) = 1;
+            if let Ok(mut s) = HOST_SCEN.lock() {
+                *s = mpname.clone();
+            }
             if let Ok(mut p) = PENDING_CAMPAIGN.lock() {
                 *p = Some(mpname);
             }

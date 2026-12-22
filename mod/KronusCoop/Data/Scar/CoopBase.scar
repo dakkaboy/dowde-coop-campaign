@@ -1,6 +1,9 @@
 if Coop_DefenderRace == nil then
   Coop_DefenderRace = "chaos_marine_race"
 end
+if Coop_PlayerRace == nil then
+  Coop_PlayerRace = "space_marine_race"
+end
 
 function Coop_Name(p)
   local d = Player_GetDisplayName(p)
@@ -35,13 +38,16 @@ function Coop_TeamFix()
 end
 
 function Coop_DespawnAIStarts()
-  if Coop_ClearAIStart ~= true then
+  local clear_ai = Coop_ClearAIStart == true or Coop_ClearStarts == true
+  local clear_human = Coop_ClearHumans == true or Coop_ClearStarts == true
+  if not clear_ai and not clear_human then
     return
   end
   local n = World_GetPlayerCount()
   for i = 0, n - 1 do
     local p = World_GetPlayerAt(i)
-    if Coop_IsAI(p) then
+    local ai = Coop_IsAI(p)
+    if (ai and clear_ai) or ((not ai) and clear_human) then
       Player_DespawnAll(p, 1, 1)
     end
   end
@@ -149,21 +155,76 @@ function Coop_AllHumansDead()
   return not Coop_HumansAlive()
 end
 
+function Coop_AddGroupSafe(parent, child)
+  if EGroup_Exists(parent) and EGroup_Exists(child) then
+    EGroup_AddGroup(parent, child)
+  end
+end
+
+function Coop_ForceAddOnSafe(group, addon)
+  if EGroup_Exists(group) then
+    EGroup_ForceAddOn(group, addon)
+  end
+end
+
+function Coop_SetInvulnSafe(group, v)
+  if EGroup_Exists(group) then
+    EGroup_SetHealthInvulnerable(group, v)
+  end
+end
+
+function Coop_SetConstructionCompleteSafe(group)
+  if EGroup_Exists(group) then
+    EGroup_SetConstructionComplete(group)
+  end
+end
+
+function Coop_HasStartBase(p)
+  if Player_HasBuildingsExcept(p, {}) then
+    return true
+  end
+  if Player_HasSquadsExcept(p, {}) then
+    return true
+  end
+  return false
+end
+
+function Coop_AliasHQ(p, hqbp)
+  if hqbp == nil or hqbp == " " or hqbp == "" then
+    return
+  end
+  if EGroup_Exists("eg_Player_HQ") then
+    return
+  end
+  EGroup_CreateFromEGroup("eg_Player_HQ", EGroup_GetName(Player_GetEntities(p)), hqbp)
+end
+
+function Coop_EnterBuildingSafe(sg, eg)
+  if EGroup_Exists(eg) then
+    Cmd_EnterBuilding(sg, eg)
+  end
+end
+
 function Coop_ApplyStubs()
   if Coop_DefenderRace == nil then
     Coop_DefenderRace = "chaos_marine_race"
   end
-  MetaMap_GetPlayerRaceName = function() return "space_marine_race" end
-  MetaMap_GetAttackerRaceName = function() return "space_marine_race" end
+  if Coop_PlayerRace == nil then
+    Coop_PlayerRace = "space_marine_race"
+  end
+  MetaMap_GetPlayerRaceName = function() return Coop_PlayerRace end
+  MetaMap_GetPlayerNRaceName = function(n) return Coop_PlayerRace end
+  MetaMap_GetAttackerRaceName = function() return Coop_PlayerRace end
   MetaMap_GetDefenderRaceName = function() return Coop_DefenderRace end
   MetaMap_GetAttackingTerritoryIndex = function() return 0 end
   MetaMap_GetDefendingTerritoryIndex = function() return 0 end
-  MetaMap_GetTerritoryMilitaryStrength = function(idx) return 3 end
+  MetaMap_GetTerritoryMilitaryStrength = function(idx) return Coop_MilitaryStrength or 3 end
   MetaMap_GetTerritoryOpponentCount = function(idx) return 1 end
   MetaMap_GetTerritoryOpponentDifficulty = function(idx, n) return 1 end
   MetaMap_GetAttackingRaceStartingEntitiesList = function(race) return {} end
   MetaMap_GetRaceStartingSquadsList = function(race) return {} end
   MetaMap_UpdatePlayerWargear = function(player) end
+  Setup_SetPlayerName = function(p, n) end
   Setup_Player = function(idx, faction, race, team)
     return { coop_ph = idx }
   end

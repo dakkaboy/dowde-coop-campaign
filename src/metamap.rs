@@ -1470,7 +1470,7 @@ static VICTORY_ACTIVE: AtomicBool = AtomicBool::new(false);
 static VICTORY_DONE: AtomicBool = AtomicBool::new(false);
 static VICTORY_TICKS: AtomicU32 = AtomicU32::new(0);
 
-extern "system" fn w40k_on_victory() {
+extern "system" fn w40k_on_victory(_form: usize) {
     if VICTORY_DONE.load(Ordering::SeqCst) {
         return;
     }
@@ -1498,7 +1498,7 @@ fn check_victory_auto() {
     if !attack_pending() || VICTORY_DONE.swap(true, Ordering::SeqCst) {
         return;
     }
-    log_line("auto-continue: victory screen, invoking continue handler");
+    log_line("auto-continue: screen reached, invoking continue handler");
     let f: extern "system" fn(usize) = unsafe { std::mem::transmute(base + 0xca6b30) };
     unsafe { f(0) };
     log_line("auto-continue: continue handler returned");
