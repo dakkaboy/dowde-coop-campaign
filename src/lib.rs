@@ -1,6 +1,7 @@
 #![allow(non_snake_case)]
 
 mod metamap;
+mod net;
 mod ui;
 
 use std::ffi::c_void;

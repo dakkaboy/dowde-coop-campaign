@@ -15,7 +15,7 @@ Work in progress. Standalone mod for Warhammer 40,000: Dawn of War - Definitive 
 
 ## Layout
 
-- `src/` - Rust crate (`kronus-coop-mod`, cdylib `KronusCoopMod.dll`). `lib.rs` - module exports and backend proxy; `metamap.rs` - campaign state capture/apply, sync; `ui.rs` - UI hook (`UI::ScreenManager::Update`), "Кооператив" button, `CoopMenu` screen, field reading, `coop_request.txt`.
+- `src/` - Rust crate (`kronus-coop-mod`, cdylib `KronusCoopMod.dll`). `lib.rs` - module exports and backend proxy; `metamap.rs` - campaign state capture/apply, sync; `ui.rs` - UI hook (`UI::ScreenManager::Update`), "Кооператив" button, `CoopMenu` screen, field reading, `coop_request.txt`; `net.rs` - network layer driven by `coop_request.txt` on the main thread: `ACTION=host` creates a `LobbyGameSpy` room for `coop_kronus_deimos_peninsula` (`sub_140d13fb0` -> `Host created`), `ACTION=join` lists sessions (`LobbyInputEvent_ListGames`), picks one matching `HOST` and sends `LobbyInputEvent_JoinGame` (with `PASSWORD`), `ACTION=start` (or a second player in the host's GameSetup) sends `LobbyInputEvent_StartGame`; log in `KronusCoop\coop_net.log`.
 - `mod/` - module definitions and data copied into the game folder (including `KronusCoop\Data\art\ui\screens\mainmenu.screen` and `coopmenu.screen`).
 - `ui/` - `.screen` overrides (source copies) and the former C++ UI hook sources kept as a reference (ported to `src/ui.rs`, not built anymore).
 - `build.ps1` - build and install script.

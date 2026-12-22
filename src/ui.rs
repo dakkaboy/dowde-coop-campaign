@@ -363,6 +363,7 @@ extern "C" fn hook_body(_sm: *mut c_void, _dt: f32) {
         if pend & BIT_JOIN != 0 {
             submit(st, "join");
         }
+        crate::net::net_tick();
     }
 }
 
