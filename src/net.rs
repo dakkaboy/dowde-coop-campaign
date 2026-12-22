@@ -341,6 +341,54 @@ unsafe fn set_slot_remote(w40k: usize, app: usize, idx: usize, name: &str, race:
     SIM_REMOTE.store(1, Ordering::Relaxed);
 }
 
+unsafe fn set_slot_ai(w40k: usize, app: usize, idx: usize, name: &str, race: &str) {
+    let gs = call1(w40k + 0xbd6c70, app);
+    if gs == 0 {
+        return;
+    }
+    let slot = call2(w40k + 0xbf7cf0, gs, idx);
+    if slot == 0 {
+        return;
+    }
+    *(slot as *mut u32) = 1;
+    let np = (slot + 8) as *mut u8;
+    std::ptr::write_bytes(np, 0, 32);
+    let nw: Vec<u16> = name.encode_utf16().collect();
+    let nlen = nw.len().min(7);
+    std::ptr::copy_nonoverlapping(nw.as_ptr(), np as *mut u16, nlen);
+    *((slot + 0x18) as *mut u64) = nlen as u64;
+    *((slot + 0x20) as *mut u64) = 7;
+    let b = race.as_bytes();
+    let func: extern "system" fn(usize, *const u8, usize) = std::mem::transmute(w40k + 0x347150);
+    func(slot + 0x28, b.as_ptr(), b.len());
+    *((slot + 0xa0) as *mut u64) = 0;
+    *((slot + 0x48) as *mut u8) = 1;
+    *((slot + 0xc4) as *mut u8) = 1;
+    *((slot + 0xa8) as *mut u64) = (0xA72A00 + idx) as u64;
+    *((slot + 0xb8) as *mut u64) = (0xA72B00 + idx) as u64;
+}
+
+unsafe fn add_ai_slots(w40k: usize, app: usize, race: &str) {
+    let gs = call1(w40k + 0xbd6c70, app);
+    if gs == 0 {
+        return;
+    }
+    let n = call1(w40k + 0xbf69f0, gs);
+    let mut added = 0;
+    for i in 2..n.min(8) {
+        let slot = call2(w40k + 0xbf7cf0, gs, i);
+        if slot == 0 {
+            continue;
+        }
+        let t = *(slot as *const u32);
+        if t == 6 || t == 5 || t == 7 || t == 1 {
+            set_slot_ai(w40k, app, i, "AI Defender", race);
+            added += 1;
+        }
+    }
+    log(&format!("added {} AI slots (race={}) of {}", added, race, n));
+}
+
 unsafe fn human_slots(w40k: usize, app: usize) -> (usize, [u32; 8]) {
     let mut types = [0u32; 8];
     let gs = call1(w40k + 0xbd6c70, app);
@@ -448,6 +496,7 @@ unsafe fn tick() {
     if stage >= 1 && PENDING_START.swap(0, Ordering::Relaxed) == 1 {
         set_slot_race(w40k, app, 0, "space_marine_race");
         set_slot_remote(w40k, app, 1, "Aria", "space_marine_race");
+        add_ai_slots(w40k, app, "chaos_marine_race");
         let mut ev = [0usize; 8];
         let ctor: extern "system" fn(usize, u32, usize) = std::mem::transmute(w40k + 0xd28e00);
         ctor(ev.as_mut_ptr() as usize, 0xc, 0);
@@ -543,6 +592,7 @@ unsafe fn tick() {
             if *((call2(w40k + 0xbf7cf0, call1(w40k + 0xbd6c70, app), 1)) as *const u32) == 2 {
                 set_slot_race(w40k, app, 1, "space_marine_race");
             }
+            add_ai_slots(w40k, app, "chaos_marine_race");
             let mut ev = [0usize; 8];
             let ctor: extern "system" fn(usize, u32, usize) = std::mem::transmute(w40k + 0xd28e00);
             ctor(ev.as_mut_ptr() as usize, 0xc, 0);
@@ -613,12 +663,26 @@ unsafe fn tick() {
                         guard += 1;
                     }
                 }
+                {
                 let mut msg = [0usize; 8];
                 *((msg.as_mut_ptr() as usize + 8) as *mut u32) = checksum;
                 let f: extern "system" fn(usize, usize, usize) = std::mem::transmute(w40k + 0xcc4d10);
                 f(ctrl, msg.as_ptr() as usize, 0xA71A01);
+                let gs = call1(w40k + 0xbd6c70, app);
+                let n = if gs != 0 { call1(w40k + 0xbf69f0, gs) } else { 0 };
+                for i in 0..n.min(8) {
+                    let slot = call2(w40k + 0xbf7cf0, gs, i);
+                    if slot != 0 && *(slot as *const u32) == 1 {
+                        let pid = *((slot + 0xa8) as *const usize);
+                        if pid != 0 {
+                            f(ctrl, msg.as_ptr() as usize, pid);
+                            log(&format!("host stage5: fake AI load sent slot={} pid={:x}", i, pid));
+                        }
+                    }
+                }
                 FAKE_LOADED.store(1, Ordering::Relaxed);
                 log(&format!("host stage5: fake remote peer finished loading sent t={} checksum={:08x}", t, checksum));
+                }
             }
         }
         if t % 400 == 0 {
