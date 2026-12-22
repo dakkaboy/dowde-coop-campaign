@@ -200,6 +200,9 @@ fn host_tick() {
         }
     };
     let state = unsafe { *(backend.2 as *const usize).add(1) };
+    if backend.0 != Backend::Dxp2 {
+        return;
+    }
     let h64 = unsafe { state_hash(state) };
     let h32 = (h64 ^ (h64 >> 32)) as u32;
     let prev = match HOST_HASH.lock() {
@@ -908,5 +911,216 @@ pub extern "C" fn metamap_apply_export(data: *const u8, len: usize) -> i32 {
     }
     let bytes = unsafe { std::slice::from_raw_parts(data, len) };
     metamap_apply(bytes);
+    1
+}
+
+#[no_mangle]
+pub extern "C" fn metamap_apply_now_export(data: *const u8, len: usize) -> i32 {
+    if data.is_null() || len == 0 {
+        return 0;
+    }
+    let bytes = unsafe { std::slice::from_raw_parts(data, len) };
+    if metamap_apply_now(bytes) {
+        1
+    } else {
+        0
+    }
+}
+
+fn rd_u32(b: &[u8], o: usize) -> Option<u32> {
+    let s = b.get(o..o + 4)?;
+    Some(u32::from_le_bytes([s[0], s[1], s[2], s[3]]))
+}
+
+fn search_chunk(cmp: &[u8], start: usize, end: usize, name: &[u8; 4]) -> Option<(u32, usize, usize)> {
+    let mut o = start;
+    while o + 20 <= end {
+        let kind = cmp.get(o..o + 4)?;
+        let nm = cmp.get(o + 4..o + 8)?;
+        let ver = rd_u32(cmp, o + 8)?;
+        let size = rd_u32(cmp, o + 12)? as usize;
+        let nlen = rd_u32(cmp, o + 16)? as usize;
+        let data = o.checked_add(20 + nlen)?;
+        let cend = data.checked_add(size)?;
+        if cend > end {
+            return None;
+        }
+        if kind == b"DATA" && nm == name {
+            return Some((ver, data, size));
+        }
+        if kind == b"FOLD" {
+            if let Some(r) = search_chunk(cmp, data, cend, name) {
+                return Some(r);
+            }
+        } else if kind != b"DATA" {
+            return None;
+        }
+        o = cend;
+    }
+    None
+}
+
+pub fn find_chunk_payload(cmp: &[u8], name: &[u8; 4]) -> Option<(u32, usize, usize)> {
+    if cmp.len() < 24 || &cmp[..12] != b"Relic Chunky" {
+        return None;
+    }
+    search_chunk(cmp, 24, cmp.len(), name)
+}
+
+fn skip_vec_dc(b: &[u8], o: &mut usize, ver: u32) -> Option<()> {
+    let n = rd_u32(b, *o)? as usize;
+    *o += 4;
+    if ver > 0x7d1 {
+        for _ in 0..n {
+            let l = rd_u32(b, *o)? as usize;
+            *o += 4 + l;
+            if *o > b.len() {
+                return None;
+            }
+        }
+    } else {
+        *o += 4 * n;
+        if *o > b.len() {
+            return None;
+        }
+    }
+    Some(())
+}
+
+fn territory_record_offsets(cmp: &[u8]) -> Option<Vec<usize>> {
+    let (ver, base, size) = find_chunk_payload(cmp, b"MMTR")?;
+    let b = cmp.get(base..base + size)?;
+    let n = rd_u32(b, 0)? as usize;
+    let mut o = 4usize;
+    let mut offs = Vec::with_capacity(n);
+    for _ in 0..n {
+        offs.push(base + o);
+        let _owner = rd_u32(b, o)?;
+        let _flag = rd_u32(b, o + 4)?;
+        o += 8;
+        if ver == 0x7d1 || ver == 0x7d2 {
+            skip_vec_dc(b, &mut o, ver)?;
+            skip_vec_dc(b, &mut o, ver)?;
+            let ne = rd_u32(b, o)? as usize;
+            o += 4;
+            for _ in 0..ne {
+                if ver > 0x7d1 {
+                    let l = rd_u32(b, o)? as usize;
+                    o += 4 + l;
+                } else {
+                    o += 4;
+                }
+                o += 16;
+                skip_vec_dc(b, &mut o, 0x7d2)?;
+                skip_vec_dc(b, &mut o, 0x7d2)?;
+                if o > b.len() {
+                    return None;
+                }
+            }
+            skip_vec_dc(b, &mut o, ver)?;
+        } else if ver == 0x7d4 {
+            for _ in 0..5 {
+                if rd_u32(b, o)? != 0 {
+                    return None;
+                }
+                o += 4;
+            }
+            o += 1;
+        } else {
+            return None;
+        }
+        if o > b.len() {
+            return None;
+        }
+    }
+    Some(offs)
+}
+
+pub fn territory_owners(cmp: &[u8]) -> Option<Vec<u32>> {
+    let offs = territory_record_offsets(cmp)?;
+    let mut out = Vec::with_capacity(offs.len());
+    for o in offs {
+        out.push(rd_u32(cmp, o)?);
+    }
+    Some(out)
+}
+
+pub fn territory_flags(cmp: &[u8]) -> Option<Vec<u32>> {
+    let offs = territory_record_offsets(cmp)?;
+    let mut out = Vec::with_capacity(offs.len());
+    for o in offs {
+        out.push(rd_u32(cmp, o + 4)?);
+    }
+    Some(out)
+}
+
+pub fn set_territory_owner(cmp: &mut [u8], terr: usize, race: u32) -> bool {
+    let offs = match territory_record_offsets(cmp) {
+        Some(v) => v,
+        None => return false,
+    };
+    let o = match offs.get(terr) {
+        Some(&o) => o,
+        None => return false,
+    };
+    if o + 4 > cmp.len() {
+        return false;
+    }
+    cmp[o..o + 4].copy_from_slice(&race.to_le_bytes());
+    true
+}
+
+#[no_mangle]
+pub extern "C" fn cmp_owners_export(path: *const u8, out: *mut u8, out_len: usize) -> i32 {
+    if path.is_null() || out.is_null() || out_len == 0 {
+        return -1;
+    }
+    let p = unsafe { std::ffi::CStr::from_ptr(path as *const i8) };
+    let path = match p.to_str() {
+        Ok(s) => s,
+        Err(_) => return -1,
+    };
+    let data = match std::fs::read(path) {
+        Ok(d) => d,
+        Err(_) => return -1,
+    };
+    let text = match (territory_owners(&data), territory_flags(&data)) {
+        (Some(o), Some(f)) => {
+            let os: Vec<String> = o.iter().map(|x| x.to_string()).collect();
+            let fs: Vec<String> = f.iter().map(|x| x.to_string()).collect();
+            format!("n={}\nowners={}\nflags={}\n", o.len(), os.join(","), fs.join(","))
+        }
+        _ => "unsupported\n".to_string(),
+    };
+    let b = text.as_bytes();
+    let n = b.len().min(out_len.saturating_sub(1));
+    unsafe {
+        std::ptr::copy_nonoverlapping(b.as_ptr(), out, n);
+        *out.add(n) = 0;
+    }
+    n as i32
+}
+
+#[no_mangle]
+pub extern "C" fn cmp_set_owner_export(path_in: *const u8, path_out: *const u8, terr: u32, race: u32) -> i32 {
+    if path_in.is_null() || path_out.is_null() {
+        return 0;
+    }
+    let pin = unsafe { std::ffi::CStr::from_ptr(path_in as *const i8) };
+    let pout = unsafe { std::ffi::CStr::from_ptr(path_out as *const i8) };
+    let (pin, pout) = match (pin.to_str(), pout.to_str()) {
+        (Ok(a), Ok(b)) => (a, b),
+        _ => return 0,
+    };
+    let mut data = match std::fs::read(pin) {
+        Ok(d) => d,
+        Err(_) => return 0,
+    };
+    if !set_territory_owner(&mut data, terr as usize, race) {
+        return 0;
+    }
+    if std::fs::write(pout, &data).is_err() {
+        return 0;
+    }
     1
 }

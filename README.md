@@ -5,7 +5,7 @@ Work in progress. Standalone mod for Warhammer 40,000: Dawn of War - Definitive 
 ## What is in place
 
 - `KronusCoopMod.dll` (Rust): module DLL (`GetDllInterface` / `GetDllVersion`, proxies the game campaign module selected by `KronusCoop\campaign_module.txt`: `dc` for `DXP2Mod.dll`, otherwise `DXP3Mod.dll`), plus the campaign state mirror: capture state to `.cmp` (`SGMM/SGFI/MMCS`), apply a received `.cmp` via the engine loader, host-side auto-snapshots on state change, client-side apply. Files: `KronusCoop\sync\host_snapshot.cmp`, `incoming.cmp`, logs in `KronusCoop\metamap.log`. Role: env `KRONUS_SYNC=host|client` or `metamap_sync_set_role`.
-- Co-op screen: main menu gets a "Кооператив" entry, the screen has host / port / password fields and Host / Join buttons; the request is written to `KronusCoop\coop_request.txt` (`ACTION`, `HOST`, `PORT`, `PASSWORD`).
+- Co-op screen (in the same DLL, `src/ui.rs`): main menu gets a "Кооператив" entry, the screen has host / port / password fields and Host / Join buttons; the request is written to `KronusCoop\coop_request.txt` (`ACTION`, `HOST`, `PORT`, `PASSWORD`), log in `KronusCoop\coop_ui.log`. No separate C++ UI DLL is needed.
 - Module files: `KronusCoop.module` (Soulstorm runtime, DXP3) and `KronusCoopDC.module` (Dark Crusade runtime, DXP2).
 
 ## Planned behaviour
@@ -15,9 +15,9 @@ Work in progress. Standalone mod for Warhammer 40,000: Dawn of War - Definitive 
 
 ## Layout
 
-- `src/` - Rust crate (`kronus-coop-mod`, cdylib `KronusCoopMod.dll`). `lib.rs` - module exports and backend proxy; `metamap.rs` - campaign state capture/apply, sync.
-- `mod/` - module definitions and scenario scripts copied into the game folder.
-- `ui/` - `.screen` overrides for the main menu and the co-op screen, plus the C++ UI hook sources (to be merged into the Rust DLL).
+- `src/` - Rust crate (`kronus-coop-mod`, cdylib `KronusCoopMod.dll`). `lib.rs` - module exports and backend proxy; `metamap.rs` - campaign state capture/apply, sync; `ui.rs` - UI hook (`UI::ScreenManager::Update`), "Кооператив" button, `CoopMenu` screen, field reading, `coop_request.txt`.
+- `mod/` - module definitions and data copied into the game folder (including `KronusCoop\Data\art\ui\screens\mainmenu.screen` and `coopmenu.screen`).
+- `ui/` - `.screen` overrides (source copies) and the former C++ UI hook sources kept as a reference (ported to `src/ui.rs`, not built anymore).
 - `tools/metamap/` - Python helpers for the campaign save format (Chunky reader/patcher).
 - `build.ps1` - build and install script.
 
@@ -41,6 +41,6 @@ If the MSVC or SDK libraries are somewhere else, edit `$vcLib` and `$sdkLib` at 
 
 ## Install for development
 
-Copy `KronusCoop.module` (or `KronusCoopDC.module`), `KronusCoopMod.dll`, the `KronusCoop` folder and the UI DLL into the Dawn of War Definitive Edition folder. Launch through Mod Manager with the module, or run `W40k.exe -modname KronusCoop` (`-modname KronusCoopDC`).
+Copy `KronusCoop.module` (or `KronusCoopDC.module`), `KronusCoopMod.dll`, the `KronusCoop` folder into the Dawn of War Definitive Edition folder (or run `build.ps1 -GameDir`). The old `KronusCoopUI.dll` is no longer needed (the install script removes it if present). Launch through Mod Manager with the module, or run `W40k.exe -modname KronusCoop` (`-modname KronusCoopDC`).
 
 Large map files (`*.sgb`, `*.tga`) are not stored in git; they are taken from the game archives.

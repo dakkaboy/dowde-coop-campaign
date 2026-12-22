@@ -18,5 +18,9 @@ if ($GameDir) {
     if (Test-Path $modSrc) {
         Copy-Item (Join-Path $modSrc '*') $GameDir -Recurse -Force
     }
+    $oldUi = Join-Path $GameDir 'KronusCoopUI.dll'
+    if (Test-Path $oldUi) {
+        Remove-Item $oldUi -Force -ErrorAction SilentlyContinue
+    }
     Write-Host "Installed to $GameDir"
 }

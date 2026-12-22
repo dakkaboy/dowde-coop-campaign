@@ -1,6 +1,7 @@
 #![allow(non_snake_case)]
 
 mod metamap;
+mod ui;
 
 use std::ffi::c_void;
 use std::sync::OnceLock;
@@ -81,11 +82,13 @@ pub static MemManagerOverloads: u32 = 0;
 
 #[no_mangle]
 pub extern "C" fn GetDllVersion() -> u32 {
+    ui::ensure_init();
     VERSION
 }
 
 #[no_mangle]
 pub extern "C" fn GetDllInterface() -> usize {
+    ui::ensure_init();
     metamap::ensure_init();
     unsafe {
         let f = orig_fn(b"GetDllInterface\0");

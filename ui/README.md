@@ -1,42 +1,35 @@
 # UI: кнопка «Кооператив» и экран лобби
 
+Функциональность портирована в Rust: `src/ui.rs` (крейт `kronus-coop-mod`, DLL `KronusCoopMod.dll`). Отдельная C++ DLL `KronusCoopUI.dll` больше не нужна и не используется. Файлы `src/kronuscoop_ui.cpp` и `src/build_ui.ps1` оставлены только как референс исходной реализации.
+
 ## Файлы
 
-- `mainmenu.screen` — переопределение `art\ui\screens\mainmenu.screen` (копия из `Engine.sga` + новая кнопка `btnCoop` «Кооператив» сверху списка; штатные 8 кнопок сжаты по вертикали, чтобы влезли 9).
-- `coopmenu.screen` — новый экран `CoopMenu`: попап «Кооператив», поля `editCoopHost` / `editCoopPort` / `editCoopPassword`, кнопки `btnCoopHost` «Создать игру», `btnCoopJoin` «Подключиться», `btnCoopBack` «Назад», строка статуса `txtCoopStatus`.
-- `src/kronuscoop_ui.cpp` — C++ DLL `KronusCoopUI.dll` (прокси экспортов модуля в `DXP3Mod.dll` + хук `UI::ScreenManager::Update` и обработчики кнопок).
-- `src/build_ui.ps1` — сборка `cl.exe` из VS2022BuildTools с заголовками/библиотеками WindowsSDK28000; готовый DLL копируется в папку игры.
+- `mainmenu.screen` (и копия в `mod\KronusCoop\Data\art\ui\screens\`) — переопределение `art\ui\screens\mainmenu.screen`: кнопка `btnCoop` «Кооператив» сверху списка, штатные 8 кнопок сжаты по вертикали.
+- `coopmenu.screen` (и копия в `mod\KronusCoop\Data\art\ui\screens\`) — экран `CoopMenu`: попап «Кооператив», поля `editCoopHost` / `editCoopPort` / `editCoopPassword`, кнопки `btnCoopHost` «Создать игру», `btnCoopJoin` «Подключиться», `btnCoopBack` «Назад», строка статуса `txtCoopStatus`.
+- `src/ui.rs` — хук `UI::ScreenManager::Update` в `UserInterface.dll`, привязка слушателей к виджетам, чтение полей, запись запроса.
+- `src/kronuscoop_ui.cpp` — прежняя C++ реализация (референс, в сборке не участвует).
 
 ## Установка в игру
 
-Файлы уже разложены:
-
-- `<игра>\KronusCoop\Data\art\ui\screens\mainmenu.screen`
-- `<игра>\KronusCoop\Data\art\ui\screens\coopmenu.screen`
-- `<игра>\KronusCoopUI.dll`
-
-Чтобы DLL загружалась, `DllName` активного модуля должен указывать на `KronusCoopUI` (наша DLL сама проксирует `GetDllInterface`/`GetDllVersion`/`MemManagerOverloads` в `DXP3Mod.dll`), либо `KronusCoopMod.dll` должен вызвать `LoadLibraryA("KronusCoopUI.dll")` при инициализации.
-
-Важно: движок на старте грузит `DllName` **всех** `.module`-файлов (перечисление модов). Старые тестовые копии DLL с таким же хуком надо удалять из папки игры вместе с их `.module`, иначе хук ставит первая загруженная копия.
+`build.ps1 -GameDir <папка игры>` копирует `KronusCoopMod.dll` и `mod\*` (включая `.screen`-файлы) в папку игры; `KronusCoop.module` / `KronusCoopDC.module` имеют `DllName = KronusCoopMod`.
 
 ## Что пишет DLL
 
 В `<игра>\KronusCoop\`:
 
-- `coop_ui.log` — события: установка хука, привязка `btnCoop`, клики (события `type=2 state=1 value=0`), `loaded CoopMenu`, `coop screen activated/deactivated`, `ACTION host|join`.
-- `coop_request.txt` — последнее нажатие «Создать игру» / «Подключиться» (перезапись, CRLF):
+- `coop_ui.log` — установка хука, привязка `btnCoop`, открытие/закрытие `CoopMenu`, строки `ACTION host|join host=[…] port=[…] password=[…]`.
+- `coop_request.txt` — последнее нажатие «Создать игру» / «Подключиться» (перезапись, CRLF, UTF-8):
   ```
   ACTION=host            (или join)
   HOST=192.168.1.50
   PORT=7777              (только цифры)
   PASSWORD=secret
   ```
-  Значения читаются из виджетов `editCoopHost/editCoopPort/editCoopPassword` через `UI::EditText::GetText` с фиктивным прокси `{0, 0, widget}` (см. notes/recon.md, «Сессия B2»).
 
 ## Сборка
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File ui\src\build_ui.ps1
+powershell -ExecutionPolicy Bypass -File build.ps1 -GameDir "<папка игры>"
 ```
 
 Генератор `.screen`-файлов: `D:\Dev\AgentWork\scratch\dow-coop\build_ui.py` (+ `uiscreen.py`).
