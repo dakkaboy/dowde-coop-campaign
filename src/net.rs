@@ -294,14 +294,24 @@ unsafe fn set_slot_race(w40k: usize, app: usize, idx: usize, race: &str) {
     if slot == 0 {
         return;
     }
-    let p = (slot + 0x28) as *mut u8;
-    std::ptr::write_bytes(p, 0, 32);
     let b = race.as_bytes();
-    let n = b.len().min(15);
-    std::ptr::copy_nonoverlapping(b.as_ptr(), p, n);
-    *((slot + 0x38) as *mut u64) = n as u64;
-    *((slot + 0x40) as *mut u64) = 15;
+    let func: extern "system" fn(usize, *const u8, usize) = std::mem::transmute(w40k + 0x347150);
+    func(slot + 0x28, b.as_ptr(), b.len());
+    *((slot + 0xa0) as *mut u64) = 0;
     *((slot + 0xc4) as *mut u8) = 1;
+}
+
+fn race_id(race: &str) -> u64 {
+    match race {
+        "chaos_marine_race" => 0,
+        "eldar_race" => 1,
+        "guard_race" => 2,
+        "necron_race" => 3,
+        "ork_race" => 4,
+        "space_marine_race" => 5,
+        "tau_race" => 6,
+        _ => 5,
+    }
 }
 
 unsafe fn set_slot_remote(w40k: usize, app: usize, idx: usize, name: &str, race: &str) {
@@ -321,13 +331,10 @@ unsafe fn set_slot_remote(w40k: usize, app: usize, idx: usize, name: &str, race:
     std::ptr::copy_nonoverlapping(nw.as_ptr(), np as *mut u16, nlen);
     *((slot + 0x18) as *mut u64) = nlen as u64;
     *((slot + 0x20) as *mut u64) = 7;
-    let p = (slot + 0x28) as *mut u8;
-    std::ptr::write_bytes(p, 0, 32);
     let b = race.as_bytes();
-    let n = b.len().min(15);
-    std::ptr::copy_nonoverlapping(b.as_ptr(), p, n);
-    *((slot + 0x38) as *mut u64) = n as u64;
-    *((slot + 0x40) as *mut u64) = 15;
+    let func: extern "system" fn(usize, *const u8, usize) = std::mem::transmute(w40k + 0x347150);
+    func(slot + 0x28, b.as_ptr(), b.len());
+    *((slot + 0xa0) as *mut u64) = 0;
     *((slot + 0xc4) as *mut u8) = 1;
     *((slot + 0xa8) as *mut u64) = 0xA71A01;
     *((slot + 0xb8) as *mut u64) = 0xA71A02;
@@ -439,8 +446,8 @@ unsafe fn tick() {
         return;
     }
     if stage >= 1 && PENDING_START.swap(0, Ordering::Relaxed) == 1 {
-        set_slot_race(w40k, app, 0, "space_marines");
-        set_slot_remote(w40k, app, 1, "Aria", "space_marines");
+        set_slot_race(w40k, app, 0, "space_marine_race");
+        set_slot_remote(w40k, app, 1, "Aria", "space_marine_race");
         let mut ev = [0usize; 8];
         let ctor: extern "system" fn(usize, u32, usize) = std::mem::transmute(w40k + 0xd28e00);
         ctor(ev.as_mut_ptr() as usize, 0xc, 0);
@@ -532,9 +539,9 @@ unsafe fn tick() {
         }
         if humans >= 2 && t >= 60 && START_SENT.load(Ordering::Relaxed) == 0 {
             START_SENT.store(1, Ordering::Relaxed);
-            set_slot_race(w40k, app, 0, "space_marines");
+            set_slot_race(w40k, app, 0, "space_marine_race");
             if *((call2(w40k + 0xbf7cf0, call1(w40k + 0xbd6c70, app), 1)) as *const u32) == 2 {
-                set_slot_race(w40k, app, 1, "space_marines");
+                set_slot_race(w40k, app, 1, "space_marine_race");
             }
             let mut ev = [0usize; 8];
             let ctor: extern "system" fn(usize, u32, usize) = std::mem::transmute(w40k + 0xd28e00);
