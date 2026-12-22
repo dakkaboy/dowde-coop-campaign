@@ -6,6 +6,9 @@ use std::sync::{Mutex, OnceLock};
 extern "system" {
     fn GetModuleHandleA(name: *const u8) -> *mut c_void;
     fn GetModuleHandleExA(flags: u32, name: *const c_void, out: *mut *mut c_void) -> i32;
+    fn VirtualProtect(addr: *mut c_void, size: usize, prot: u32, old: *mut u32) -> i32;
+    fn FlushInstructionCache(h: *mut c_void, addr: *const c_void, size: usize) -> i32;
+    fn GetCurrentProcess() -> *mut c_void;
 }
 
 const SCENARIO: &str = "coop_kronus_deimos_peninsula";
@@ -14,6 +17,7 @@ const MODE_NONE: u32 = 0;
 const MODE_HOST: u32 = 1;
 const MODE_JOIN: u32 = 2;
 const MODE_START: u32 = 3;
+const MODE_CAMPAIGN_TEST: u32 = 4;
 
 static MODE: AtomicU32 = AtomicU32::new(MODE_NONE);
 static STAGE: AtomicU32 = AtomicU32::new(0);
@@ -28,6 +32,9 @@ static LIST_REQUESTED: AtomicU32 = AtomicU32::new(0);
 static JOIN_SENT: AtomicU32 = AtomicU32::new(0);
 static START_SENT: AtomicU32 = AtomicU32::new(0);
 static PENDING_START: AtomicU32 = AtomicU32::new(0);
+static READY_DONE: AtomicU32 = AtomicU32::new(0);
+static CAMP_HOOKED: AtomicU32 = AtomicU32::new(0);
+static PENDING_CAMPAIGN: Mutex<Option<String>> = Mutex::new(None);
 static SESSIONS: Mutex<Vec<(String, [usize; 2])>> = Mutex::new(Vec::new());
 
 fn game_dir() -> String {
@@ -153,9 +160,118 @@ fn pin() {
     }
 }
 
+extern "system" fn campaign_start_hook(app: usize) {
+    unsafe {
+        let w40k = GetModuleHandleA(std::ptr::null()) as usize;
+        W40K.store(w40k, Ordering::Relaxed);
+        let gs = call1(w40k + 0xbd6c70, app);
+        let mut scen = String::new();
+        if gs != 0 {
+            let p = (gs + 0x1514) as *const u8;
+            let mut len = 0usize;
+            while len < 128 && *p.add(len) != 0 {
+                len += 1;
+            }
+            scen = String::from_utf8_lossy(std::slice::from_raw_parts(p, len)).into_owned();
+        }
+        let mpname = format!("coop_{}", scen.to_ascii_lowercase());
+        let mpdir = format!("{}\\KronusCoop\\Data\\scenarios\\mp", game_dir());
+        let exists = std::path::Path::new(&format!("{}\\{}.sgb", mpdir, mpname)).exists();
+        if !scen.is_empty() && !scen.to_ascii_lowercase().starts_with("coop_") && exists {
+            log(&format!(
+                "campaign attack: scenario=[{}] -> request host room [{}]",
+                scen, mpname
+            ));
+            if let Ok(mut p) = PENDING_CAMPAIGN.lock() {
+                *p = Some(mpname);
+            }
+            return;
+        }
+        let appimpl = read_u64(app + 8);
+        if appimpl != 0 {
+            *((appimpl + 0x2180) as *mut u32) = 1;
+        }
+    }
+}
+
+unsafe fn install_campaign_hook() {
+    if CAMP_HOOKED.swap(1, Ordering::SeqCst) != 0 {
+        return;
+    }
+    let w40k = GetModuleHandleA(std::ptr::null()) as usize;
+    if w40k == 0 {
+        CAMP_HOOKED.store(0, Ordering::SeqCst);
+        return;
+    }
+    W40K.store(w40k, Ordering::Relaxed);
+    let fn_addr = w40k + 0xbd6be0;
+    let mut patch: Vec<u8> = vec![0x48, 0xb8];
+    patch.extend_from_slice(&(campaign_start_hook as usize as u64).to_le_bytes());
+    patch.extend_from_slice(&[0xff, 0xe0, 0x90, 0x90, 0x90]);
+    let mut old = 0u32;
+    VirtualProtect(fn_addr as *mut c_void, 16, 0x40, &mut old);
+    std::ptr::copy_nonoverlapping(patch.as_ptr(), fn_addr as *mut u8, 15);
+    VirtualProtect(fn_addr as *mut c_void, 16, old, &mut old);
+    FlushInstructionCache(GetCurrentProcess(), fn_addr as *const c_void, 16);
+    log(&format!("campaign hook installed at {:x}", fn_addr));
+}
+
+unsafe fn campaign_tick() {
+    let pending = match PENDING_CAMPAIGN.lock() {
+        Ok(p) => p.clone(),
+        Err(_) => None,
+    };
+    let mpname = match pending {
+        Some(n) => n,
+        None => return,
+    };
+    let w40k = GetModuleHandleA(std::ptr::null()) as usize;
+    if w40k == 0 {
+        return;
+    }
+    let nm = read_u64(w40k + 0x17de818);
+    let acct = read_u64(nm + 0x16a0);
+    let profile = read_u64(acct + 0x198);
+    if nm == 0 || acct == 0 || profile == usize::MAX || profile == 0 {
+        return;
+    }
+    let app = call1(w40k + 0xbd7820, 0);
+    let appimpl = read_u64(app + 8);
+    let mut lobby = read_u64(appimpl + 0x22f8);
+    if lobby == 0 {
+        call2(w40k + 0xbd66a0, app, 1);
+        lobby = read_u64(appimpl + 0x22f8);
+        return;
+    }
+    let busy_fn: extern "system" fn() -> u8 = std::mem::transmute(w40k + 0xd3d230);
+    if busy_fn() != 0 {
+        return;
+    }
+    let holder: [usize; 2] = [0, lobby];
+    let scenw: Vec<u16> = mpname.encode_utf16().chain(std::iter::once(0)).collect();
+    let len = mpname.chars().count();
+    let wstr: [usize; 4] = [scenw.as_ptr() as usize, 0, len, len];
+    let r = call4(
+        w40k + 0xd13fb0,
+        holder.as_ptr() as usize,
+        wstr.as_ptr() as usize,
+        2,
+        0,
+    );
+    log(&format!(
+        "campaign host: sub_140d13fb0({}) scenario=[{}] lobby={:x}",
+        r, mpname, lobby
+    ));
+    if let Ok(mut p) = PENDING_CAMPAIGN.lock() {
+        *p = None;
+    }
+}
+
 pub fn net_tick() {
     pin();
     unsafe {
+        install_campaign_hook();
+        campaign_tick();
         tick();
     }
 }
@@ -164,6 +280,52 @@ unsafe fn send_input(lobby: usize, ev: &mut [usize; 8]) {
     let lvt = read_u64(lobby);
     let slot6 = read_u64(lvt + 0x30);
     call2(slot6, lobby, ev.as_mut_ptr() as usize);
+}
+
+unsafe fn set_slot_race(w40k: usize, app: usize, idx: usize, race: &str) {
+    let gs = call1(w40k + 0xbd6c70, app);
+    if gs == 0 {
+        return;
+    }
+    let slot = call2(w40k + 0xbf7cf0, gs, idx);
+    if slot == 0 {
+        return;
+    }
+    let p = (slot + 0x28) as *mut u8;
+    std::ptr::write_bytes(p, 0, 32);
+    let b = race.as_bytes();
+    let n = b.len().min(15);
+    std::ptr::copy_nonoverlapping(b.as_ptr(), p, n);
+    *((slot + 0x38) as *mut u64) = n as u64;
+    *((slot + 0x40) as *mut u64) = 15;
+    *((slot + 0xc4) as *mut u8) = 1;
+}
+
+unsafe fn set_slot_remote(w40k: usize, app: usize, idx: usize, name: &str, race: &str) {
+    let gs = call1(w40k + 0xbd6c70, app);
+    if gs == 0 {
+        return;
+    }
+    let slot = call2(w40k + 0xbf7cf0, gs, idx);
+    if slot == 0 {
+        return;
+    }
+    *(slot as *mut u32) = 2;
+    let np = (slot + 8) as *mut u8;
+    std::ptr::write_bytes(np, 0, 32);
+    let nw: Vec<u16> = name.encode_utf16().collect();
+    let nlen = nw.len().min(7);
+    std::ptr::copy_nonoverlapping(nw.as_ptr(), np as *mut u16, nlen);
+    *((slot + 0x18) as *mut u64) = nlen as u64;
+    *((slot + 0x20) as *mut u64) = 7;
+    let p = (slot + 0x28) as *mut u8;
+    std::ptr::write_bytes(p, 0, 32);
+    let b = race.as_bytes();
+    let n = b.len().min(15);
+    std::ptr::copy_nonoverlapping(b.as_ptr(), p, n);
+    *((slot + 0x38) as *mut u64) = n as u64;
+    *((slot + 0x40) as *mut u64) = 15;
+    *((slot + 0xc4) as *mut u8) = 1;
 }
 
 unsafe fn human_slots(w40k: usize, app: usize) -> (usize, [u32; 8]) {
@@ -205,6 +367,8 @@ unsafe fn tick() {
             MODE_JOIN
         } else if action.eq_ignore_ascii_case("start") {
             MODE_START
+        } else if action.eq_ignore_ascii_case("campaign_test") || action.eq_ignore_ascii_case("campaigntest") {
+            MODE_CAMPAIGN_TEST
         } else {
             MODE_HOST
         };
@@ -262,6 +426,8 @@ unsafe fn tick() {
         return;
     }
     if stage >= 1 && PENDING_START.swap(0, Ordering::Relaxed) == 1 {
+        set_slot_race(w40k, app, 0, "space_marines");
+        set_slot_remote(w40k, app, 1, "Aria", "space_marines");
         let mut ev = [0usize; 8];
         let ctor: extern "system" fn(usize, u32, usize) = std::mem::transmute(w40k + 0xd28e00);
         ctor(ev.as_mut_ptr() as usize, 0xc, 0);
@@ -270,6 +436,28 @@ unsafe fn tick() {
         log(&format!("sent StartGame input event lobby={:x}", lobby));
     }
     let mode = MODE.load(Ordering::Relaxed);
+    if stage == 1 && mode == MODE_CAMPAIGN_TEST {
+        let busy_fn: extern "system" fn() -> u8 = std::mem::transmute(w40k + 0xd3d230);
+        if busy_fn() != 0 {
+            return;
+        }
+        let t = TICKS.fetch_add(1, Ordering::Relaxed) + 1;
+        if t < 60 {
+            return;
+        }
+        let gs = call1(w40k + 0xbd6c70, app);
+        let test_scen = HOST_FILTER.lock().unwrap().clone();
+        let scen = if test_scen.is_empty() { "4P_Eres_Badlands".to_string() } else { test_scen };
+        unsafe {
+            let p = (gs + 0x1514) as *mut u8;
+            std::ptr::write_bytes(p, 0, 96);
+            std::ptr::copy_nonoverlapping(scen.as_ptr(), p, scen.len().min(90));
+        }
+        log(&format!("campaign test: gs scenario set to [{}], calling sub_140bd6be0(app)", scen));
+        call1(w40k + 0xbd6be0, app);
+        STAGE.store(8, Ordering::Relaxed);
+        return;
+    }
     if stage == 1 {
         if mode == MODE_START {
             let t = TICKS.fetch_add(1, Ordering::Relaxed) + 1;
@@ -330,11 +518,49 @@ unsafe fn tick() {
         }
         if humans >= 2 && t >= 60 && START_SENT.load(Ordering::Relaxed) == 0 {
             START_SENT.store(1, Ordering::Relaxed);
+            set_slot_race(w40k, app, 0, "space_marines");
             let mut ev = [0usize; 8];
             let ctor: extern "system" fn(usize, u32, usize) = std::mem::transmute(w40k + 0xd28e00);
             ctor(ev.as_mut_ptr() as usize, 0xc, 0);
             send_input(lobby, &mut ev);
             log(&format!("host: humans={} -> sent StartGame", humans));
+        }
+        if START_SENT.load(Ordering::Relaxed) == 1 && READY_DONE.load(Ordering::Relaxed) == 0 {
+            let b = read_u64(lobby + 0x28);
+            let e = read_u64(lobby + 0x30);
+            let cnt = if e >= b { (e - b) / 8 } else { 0 };
+            let mut handler = 0usize;
+            for i in 0..cnt.min(32) {
+                let h = read_u64(b + i * 8);
+                if h != 0 && read_u64(h) == w40k + 0x13440e0 {
+                    handler = h;
+                    break;
+                }
+            }
+            if handler != 0 {
+                let state = *(handler.wrapping_add(0x228) as *const u32);
+                if t % 100 == 0 {
+                    log(&format!("host: handler={:x} state={} pending={}", handler, state, *((handler + 0x238) as *const usize)));
+                }
+                if state == 3 {
+                    *((handler + 0x238) as *mut usize) = 0;
+                    let f: extern "system" fn(usize, usize, usize, usize) = std::mem::transmute(w40k + 0xd46120);
+                    f(handler, 0, 0, 0);
+                    log(&format!("host: called ReadyToStartGame handler={:x} state_now={}", handler, *(handler.wrapping_add(0x228) as *const u32)));
+                    READY_DONE.store(1, Ordering::Relaxed);
+                    call1(w40k + 0xbd6be0, app);
+                    log("host: called sub_140bd6be0(app) to start app");
+                    STAGE.store(5, Ordering::Relaxed);
+                }
+            }
+        }
+        return;
+    }
+    if mode == MODE_HOST && stage == 5 {
+        let t = TICKS.fetch_add(1, Ordering::Relaxed) + 1;
+        if t % 200 == 0 {
+            let appimpl = read_u64(app + 8);
+            log(&format!("host stage5: t={} app_game_start={}", t, *((appimpl + 0x2180) as *const u64)));
         }
         return;
     }
