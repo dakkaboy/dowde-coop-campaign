@@ -50,7 +50,14 @@ fn marker_value() -> Option<String> {
     std::fs::read_to_string(path).ok()
 }
 
-fn target_module_name() -> &'static [u8] {
+pub(crate) fn has_module_marker() -> bool {
+    marker_value()
+        .or_else(|| std::env::var("KRONUSCOOP_MODULE").ok())
+        .map(|s| !s.trim().is_empty())
+        .unwrap_or(false)
+}
+
+pub(crate) fn target_module_name() -> &'static [u8] {
     let raw = marker_value().or_else(|| std::env::var("KRONUSCOOP_MODULE").ok());
     if let Some(s) = raw {
         let t = s.trim().to_ascii_lowercase();

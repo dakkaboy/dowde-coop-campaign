@@ -9,6 +9,11 @@ extern "system" {
     fn VirtualProtect(addr: *mut c_void, size: usize, prot: u32, old: *mut u32) -> i32;
     fn FlushInstructionCache(h: *mut c_void, addr: *const c_void, size: usize) -> i32;
     fn GetCurrentProcess() -> *mut c_void;
+    fn IsBadReadPtr(ptr: *const c_void, size: usize) -> i32;
+}
+
+unsafe fn readable(p: usize, n: usize) -> bool {
+    p != 0 && IsBadReadPtr(p as *const c_void, n) == 0
 }
 
 const SCENARIO: &str = "coop_kronus_deimos_peninsula";
@@ -174,6 +179,14 @@ fn pin() {
     }
 }
 
+fn coop_map_prefix() -> &'static str {
+    if crate::metamap::is_dxp3_mode() { "coop_ss_" } else { "coop_" }
+}
+
+fn sanitize_scen(scen: &str) -> String {
+    scen.trim().to_ascii_lowercase().replace(' ', "_")
+}
+
 extern "system" fn campaign_start_hook(app: usize) {
     unsafe {
         let w40k = GetModuleHandleA(std::ptr::null()) as usize;
@@ -188,7 +201,7 @@ extern "system" fn campaign_start_hook(app: usize) {
             }
             scen = String::from_utf8_lossy(std::slice::from_raw_parts(p, len)).into_owned();
         }
-        let mpname = format!("coop_{}", scen.to_ascii_lowercase());
+        let mpname = format!("{}{}", coop_map_prefix(), sanitize_scen(&scen));
         let mpdir = format!("{}\\KronusCoop\\Data\\scenarios\\mp", game_dir());
         let exists = std::path::Path::new(&format!("{}\\{}.sgb", mpdir, mpname)).exists();
         if !scen.is_empty() && !scen.to_ascii_lowercase().starts_with("coop_") && exists {
@@ -389,18 +402,18 @@ unsafe fn fake_peer_tick(w40k: usize, ctrl: usize, tag: &str) {
     static FOUND: AtomicU32 = AtomicU32::new(0);
     static REPORTED: AtomicU32 = AtomicU32::new(0);
     let state = read_u64(ctrl + 0x20);
-    if state == 0 {
+    if state == 0 || !readable(state, 8) {
         return;
     }
     let wrapper = read_u64(state + 0xa8);
-    if wrapper == 0 {
+    if wrapper == 0 || !readable(wrapper, 8) {
         return;
     }
     let mut p2p = 0usize;
     let mut off = 0usize;
     while off < 0xe0 {
         let p = read_u64(wrapper + off);
-        if p != 0 && read_u64(p) == w40k + 0x1340250 {
+        if p != 0 && readable(p, 8) && read_u64(p) == w40k + 0x1340250 {
             p2p = p;
             break;
         }
@@ -410,13 +423,13 @@ unsafe fn fake_peer_tick(w40k: usize, ctrl: usize, tag: &str) {
         return;
     }
     let head = read_u64(p2p + 0xb0);
-    if head == 0 {
+    if head == 0 || !readable(head, 8) {
         return;
     }
     let mut node = read_u64(head);
     let mut guard = 0;
     let mut desc = String::new();
-    while node != head && node != 0 && guard < 16 {
+    while node != head && node != 0 && readable(node, 0x20) && guard < 16 {
         let id = *(node.wrapping_add(0x10) as *const u32);
         let fp = node.wrapping_add(0x18) as *mut u32;
         let fr = *fp;
@@ -445,6 +458,10 @@ fn defender_race(scen: &str) -> &'static str {
         "space_marine_race"
     } else if scen.contains("stronghold_tau") {
         "tau_race"
+    } else if scen.contains("stronghold_dark_eldar") {
+        "dark_eldar_race"
+    } else if scen.contains("stronghold_sisters") {
+        "sisters_race"
     } else {
         "chaos_marine_race"
     }
@@ -722,7 +739,7 @@ unsafe fn tick() {
                     let gs2 = call1(w40k + 0xbd6c70, app);
                     let nslots = if gs2 != 0 { call1(w40k + 0xbf69f0, gs2) } else { 0 };
                     let scen_key = HOST_SCEN.lock().map(|s| s.clone()).unwrap_or_else(|_| SCENARIO.to_string());
-                    if nslots >= 2 && scen_key.starts_with("coop_stronghold") {
+                    if nslots >= 2 && (scen_key.starts_with("coop_stronghold") || scen_key.starts_with("coop_ss_stronghold")) {
                         set_slot_ai(w40k, app, nslots - 1, "AI Defender", defender_race(&scen_key));
                         log(&format!("host: stronghold map, slot{} converted from remote human to AI ({})", nslots - 1, defender_race(&scen_key)));
                     }

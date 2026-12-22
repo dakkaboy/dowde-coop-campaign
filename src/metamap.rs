@@ -420,12 +420,26 @@ enum Backend {
     Dxp3,
 }
 
+fn marker_backend() -> Option<Backend> {
+    if !crate::has_module_marker() {
+        return None;
+    }
+    Some(if crate::target_module_name() == b"DXP3Mod" { Backend::Dxp3 } else { Backend::Dxp2 })
+}
+
 fn campaign_backend() -> Option<(Backend, usize, usize)> {
     unsafe {
-        for (name, kind, get_holder_rva) in [
-            (&b"DXP2Mod.dll\0"[..], Backend::Dxp2, DXP2_GET_HOLDER),
-            (&b"DXP3Mod.dll\0"[..], Backend::Dxp3, DXP3_GET_HOLDER),
-        ] {
+        let order: [(Backend, &[u8], usize); 2] = match marker_backend() {
+            Some(Backend::Dxp2) => [
+                (Backend::Dxp2, &b"DXP2Mod.dll\0"[..], DXP2_GET_HOLDER),
+                (Backend::Dxp3, &b"DXP3Mod.dll\0"[..], DXP3_GET_HOLDER),
+            ],
+            _ => [
+                (Backend::Dxp3, &b"DXP3Mod.dll\0"[..], DXP3_GET_HOLDER),
+                (Backend::Dxp2, &b"DXP2Mod.dll\0"[..], DXP2_GET_HOLDER),
+            ],
+        };
+        for (kind, name, get_holder_rva) in order {
             let base = module_base(name);
             if base == 0 {
                 continue;
@@ -442,6 +456,16 @@ fn campaign_backend() -> Option<(Backend, usize, usize)> {
         }
     }
     None
+}
+
+pub fn is_dxp3_mode() -> bool {
+    if let Some(b) = marker_backend() {
+        return b == Backend::Dxp3;
+    }
+    if let Some((b, _, _)) = campaign_backend() {
+        return b == Backend::Dxp3;
+    }
+    crate::target_module_name() == b"DXP3Mod"
 }
 
 fn profiles_root() -> Option<PathBuf> {
@@ -604,20 +628,7 @@ pub fn metamap_capture() -> Option<Vec<u8>> {
 }
 
 pub fn metamap_apply_now(bytes: &[u8]) -> bool {
-    let kind = match campaign_backend() {
-        Some((k, _, _)) => k,
-        None => {
-            if unsafe { module_base(&b"DXP2Mod.dll\0"[..]) } != 0 {
-                Backend::Dxp2
-            } else if unsafe { module_base(&b"DXP3Mod.dll\0"[..]) } != 0 {
-                Backend::Dxp3
-            } else {
-                log_line("apply: no active campaign backend");
-                return false;
-            }
-        }
-    };
-    let dir = resolve_saves_dir(kind);
+    let dir = active_saves_dir();
     if std::fs::create_dir_all(&dir).is_err() {
         log_line(&format!("apply: mkdir failed {}", dir.display()));
         return false;
@@ -1447,15 +1458,22 @@ pub extern "C" fn cmp_apply_delta_export(path_in: *const u8, path_out: *const u8
 const DXP2_SET_TEAM_WIN: usize = 0x114CE0;
 const DXP2_SET_PLAYER_LOSE: usize = 0x114C30;
 const DXP2_PLAYER_TEAM: usize = 0x16F0D0;
+const DXP3_SET_TEAM_WIN: usize = 0x128C00;
+const DXP3_SET_PLAYER_LOSE: usize = 0x128B50;
+const DXP3_PLAYER_TEAM: usize = 0x18E1A0;
 
 static ATTACK_CTX: Mutex<Option<(i32, u32)>> = Mutex::new(None);
 static ATTACK_DONE: AtomicBool = AtomicBool::new(false);
 static PENDING_RESULT: Mutex<Option<(u32, bool)>> = Mutex::new(None);
 static CAPTURE_PATH: Mutex<Option<PathBuf>> = Mutex::new(None);
 static VICTORY_ACTIVE: AtomicBool = AtomicBool::new(false);
+static VICTORY_DONE: AtomicBool = AtomicBool::new(false);
 static VICTORY_TICKS: AtomicU32 = AtomicU32::new(0);
 
 extern "system" fn w40k_on_victory() {
+    if VICTORY_DONE.load(Ordering::SeqCst) {
+        return;
+    }
     if ATTACK_CTX.lock().map(|g| g.is_some()).unwrap_or(false) {
         VICTORY_TICKS.store(0, Ordering::SeqCst);
         VICTORY_ACTIVE.store(true, Ordering::SeqCst);
@@ -1477,7 +1495,7 @@ fn check_victory_auto() {
     if base == 0 {
         return;
     }
-    if !attack_pending() {
+    if !attack_pending() || VICTORY_DONE.swap(true, Ordering::SeqCst) {
         return;
     }
     log_line("auto-continue: victory screen, invoking continue handler");
@@ -1506,7 +1524,7 @@ fn active_saves_dir() -> PathBuf {
     if let Some(d) = CAPTURE_PATH.lock().ok().and_then(|g| g.clone()).and_then(|p| p.parent().map(|x| x.to_path_buf())) {
         return d;
     }
-    resolve_saves_dir(Backend::Dxp2)
+    resolve_saves_dir(if is_dxp3_mode() { Backend::Dxp3 } else { Backend::Dxp2 })
 }
 
 fn process_pending_result() {
@@ -1538,7 +1556,7 @@ fn process_pending_result() {
     log_line("battle result: applied");
 }
 
-fn scenario_territory(scenario: &str) -> i32 {
+fn scenario_territory_dxp2(scenario: &str) -> i32 {
     match scenario.to_ascii_lowercase().as_str() {
         "4p_ariel_highlands" => 3,
         "4p_deimos_peninsula" | "4p_deimos_peninsula_attack_skirmish" => 23,
@@ -1580,25 +1598,110 @@ fn scenario_territory(scenario: &str) -> i32 {
     }
 }
 
+fn scenario_territory_dxp3(scenario: &str) -> i32 {
+    let s = scenario.trim().to_ascii_lowercase().replace(' ', "_");
+    let direct = match s.as_str() {
+        "4p_broken_lands" => 19,
+        "4p_cape_of_despair" => 21,
+        "4p_forgotten_isles" => 13,
+        "4p_gurmuns_pass" => 25,
+        "4p_marconia" => 27,
+        "4p_rokclaw_foothills" => 12,
+        "4p_skerries" => 9,
+        "5p_vyasastan" => 4,
+        "6p_irridene" => 15,
+        "6p_kaurav_city" => 5,
+        "6p_nirraein" => 16,
+        "6p_parmenian_heath" => 29,
+        "6p_parmenie" => 28,
+        "6p_principian_badlands" => 17,
+        "6p_shakun_coast" => 2,
+        "6p_tristram_plains" => 26,
+        "6p_trivian_groves" => 8,
+        "8p_cerulea" => 7,
+        "8p_clooth-na-bare" => 11,
+        "8p_jalaganda_lowlands" => 3,
+        "8p_kier_harrad" => 20,
+        "8p_morholt_range" => 23,
+        "8p_coastal_imossa" | "8p_coastal_imossa_attack_skirmish" => 22,
+        "8p_dussala_precinct" | "8p_dussala_precinct_attack_skirmish" => 0,
+        "8p_lacunae" | "8p_lacunae_attack_skirmish" => 30,
+        "8p_lands_of_solitude" | "8p_lands_of_solitude_attack_skirmish" => 6,
+        "8p_nan_yanoi" | "8p_nan_yanoi_attack_skirmish" => 14,
+        "8p_peninsula_of_iseult" | "8p_peninsula_of_iseult_attack_skirmish" => 24,
+        "8p_rokclaw_mountains" | "8p_rokclaw_mountains_attack_skirmish" => 10,
+        "8p_sama_desert" | "8p_sama_desert_attack_skirmish" => 1,
+        "8p_upper_wastes" | "8p_upper_wastes_attack_skirmish" => 18,
+        "stronghold_chaos_marines" => 24,
+        "stronghold_dark_eldar" => 30,
+        "stronghold_eldar" => 18,
+        "stronghold_imperial_guard" => 0,
+        "stronghold_necron" => 22,
+        "stronghold_ork" => 10,
+        "stronghold_sisters" => 1,
+        "stronghold_space_marines" => 6,
+        "stronghold_tau" => 14,
+        _ => -1,
+    };
+    if direct >= 0 {
+        return direct;
+    }
+    if let Some(base) = s.strip_suffix("_attack_skirmish") {
+        return match base {
+            "8p_coastal_imossa" => 22,
+            "8p_dussala_precinct" => 0,
+            "8p_lacunae" => 30,
+            "8p_lands_of_solitude" => 6,
+            "8p_nan_yanoi" => 14,
+            "8p_peninsula_of_iseult" => 24,
+            "8p_rokclaw_mountains" => 10,
+            "8p_sama_desert" => 1,
+            "8p_upper_wastes" => 18,
+            _ => -1,
+        };
+    }
+    -1
+}
+
+fn scenario_territory(scenario: &str) -> i32 {
+    if is_dxp3_mode() {
+        scenario_territory_dxp3(scenario)
+    } else {
+        scenario_territory_dxp2(scenario)
+    }
+}
+
 pub fn attack_pending() -> bool {
     ATTACK_CTX.lock().map(|g| g.is_some()).unwrap_or(false)
 }
 
 pub fn campaign_attack_begin(scenario: &str) -> Option<(i32, u32)> {
     ATTACK_DONE.store(false, Ordering::SeqCst);
+    VICTORY_DONE.store(false, Ordering::SeqCst);
+    VICTORY_ACTIVE.store(false, Ordering::SeqCst);
     let mut race: u32 = 0xFFFF_FFFF;
     let mut terr: i32 = -1;
     let mut state_ptr: usize = 0;
-    if let Some((Backend::Dxp2, _base, holder)) = campaign_backend() {
+    let mut backend = Backend::Dxp2;
+    if let Some((kind, _base, holder)) = campaign_backend() {
+        backend = kind;
+        let race_off = match kind {
+            Backend::Dxp2 => 0x14,
+            Backend::Dxp3 => 0x20,
+        };
+        let (vec_off, terr_off) = match kind {
+            Backend::Dxp2 => (0x108usize, 0x128usize),
+            Backend::Dxp3 => (0xA0usize, 0xDCusize),
+        };
         unsafe {
             let state = *(holder as *const usize).add(1);
             if state != 0 {
                 state_ptr = state;
-                race = *(state as *const u32).add(0x14 / 4);
-                let begin = read_u64(state + 0x108);
-                let end = read_u64(state + 0x110);
+                race = *(state as *const u32).add(race_off / 4);
+                let begin = read_u64(state + vec_off);
+                let end = read_u64(state + vec_off + 8);
                 let n = if end > begin { ((end - begin) / 8) as i32 } else { 0 };
-                let t = *(state as *const i32).add(0x128 / 4);
+                let t = *(state as *const i32).add(terr_off / 4);
                 if t >= 0 && t < n {
                     terr = t;
                 }
@@ -1622,22 +1725,50 @@ pub fn campaign_attack_begin(scenario: &str) -> Option<(i32, u32)> {
     }
     if state_ptr != 0 {
         unsafe {
-            let begin = read_u64(state_ptr + 0x108);
-            let end = read_u64(state_ptr + 0x110);
-            let n = if end > begin { ((end - begin) / 8) as i32 } else { 0 };
-            if terr < n {
-                let rec = read_u64(begin + terr as usize * 8);
-                if rec != 0 {
-                    let owner = *(rec as *const u32);
-                    let flag = *(rec as *const u32).add(1);
-                    *(state_ptr as *mut i32).add(0x128 / 4) = terr;
-                    *(state_ptr as *mut i32).add(0x12c / 4) = -1;
-                    *(state_ptr as *mut u32).add(0x130 / 4) = flag;
-                    *(state_ptr as *mut u32).add(0x134 / 4) = 0;
-                    *(state_ptr as *mut u32).add(0x50 / 4) = race;
-                    *(state_ptr as *mut u32).add(0x54 / 4) = owner;
-                    *(state_ptr as *mut i32).add(0x58 / 4) = -1;
-                    log_line(&format!("attack ctx: state attack fields set terr={} owner={} flag={}", terr, owner, flag));
+            match backend {
+                Backend::Dxp2 => {
+                    let begin = read_u64(state_ptr + 0x108);
+                    let end = read_u64(state_ptr + 0x110);
+                    let n = if end > begin { ((end - begin) / 8) as i32 } else { 0 };
+                    if terr < n {
+                        let rec = read_u64(begin + terr as usize * 8);
+                        if rec != 0 {
+                            let owner = *(rec as *const u32);
+                            let flag = *(rec as *const u32).add(1);
+                            *(state_ptr as *mut i32).add(0x128 / 4) = terr;
+                            *(state_ptr as *mut i32).add(0x12c / 4) = -1;
+                            *(state_ptr as *mut u32).add(0x130 / 4) = flag;
+                            *(state_ptr as *mut u32).add(0x134 / 4) = 0;
+                            *(state_ptr as *mut u32).add(0x50 / 4) = race;
+                            *(state_ptr as *mut u32).add(0x54 / 4) = owner;
+                            *(state_ptr as *mut i32).add(0x58 / 4) = -1;
+                            log_line(&format!("attack ctx: state attack fields set terr={} owner={} flag={}", terr, owner, flag));
+                        }
+                    }
+                }
+                Backend::Dxp3 => {
+                    let cur = *(state_ptr as *const i32).add(0xDC / 4);
+                    let begin = read_u64(state_ptr + 0xA0);
+                    let end = read_u64(state_ptr + 0xA8);
+                    let n = if end > begin { ((end - begin) / 8) as i32 } else { 0 };
+                    if cur != terr && terr < n {
+                        let rec = read_u64(begin + terr as usize * 8);
+                        if rec != 0 {
+                            let owner = *(rec as *const u32);
+                            let flag = *(rec as *const u32).add(1);
+                            *(state_ptr as *mut i32).add(0xDC / 4) = terr;
+                            *(state_ptr as *mut i32).add(0xE0 / 4) = -1;
+                            *(state_ptr as *mut u32).add(0x7C / 4) = race;
+                            *(state_ptr as *mut u32).add(0x80 / 4) = owner;
+                            *(state_ptr as *mut i32).add(0x84 / 4) = -1;
+                            *(state_ptr as *mut u32).add(0xE4 / 4) = flag;
+                            *(state_ptr as *mut u32).add(0xE8 / 4) = 0;
+                            let active = *(state_ptr as *const u32).add(0x70 / 4);
+                            let active2 = *(state_ptr as *const u32).add(0x74 / 4);
+                            let ctr = *(state_ptr as *const u32).add(0x78 / 4);
+                            log_line(&format!("attack ctx: dxp3 attack fields set terr={} owner={} flag={} active={} active2={} ctr={}", terr, owner, flag, active, active2, ctr));
+                        }
+                    }
                 }
             }
         }
@@ -1645,17 +1776,25 @@ pub fn campaign_attack_begin(scenario: &str) -> Option<(i32, u32)> {
     if let Ok(mut g) = ATTACK_CTX.lock() {
         *g = Some((terr, race));
     }
-    log_line(&format!("attack ctx: scenario=[{}] terr={} race={}", scenario, terr, race));
+    log_line(&format!("attack ctx: scenario=[{}] terr={} race={} backend={:?}", scenario, terr, race, backend));
     Some((terr, race))
 }
 
-unsafe fn dxp2_player_team(player: usize) -> u32 {
-    let base = module_base(&b"DXP2Mod.dll\0"[..]);
+unsafe fn player_team_from(dll: &[u8], rva: usize, player: usize) -> u32 {
+    let base = module_base(dll);
     if base == 0 || player == 0 {
         return 0xFFFF_FFFF;
     }
-    let f: extern "system" fn(usize) -> u32 = std::mem::transmute(base + DXP2_PLAYER_TEAM);
+    let f: extern "system" fn(usize) -> u32 = std::mem::transmute(base + rva);
     f(player)
+}
+
+unsafe fn dxp2_player_team(player: usize) -> u32 {
+    player_team_from(&b"DXP2Mod.dll\0"[..], DXP2_PLAYER_TEAM, player)
+}
+
+unsafe fn dxp3_player_team(player: usize) -> u32 {
+    player_team_from(&b"DXP3Mod.dll\0"[..], DXP3_PLAYER_TEAM, player)
 }
 
 fn newest_save(dir: &Path) -> Option<PathBuf> {
@@ -1710,8 +1849,8 @@ fn persist_result(win: bool, terr: i32, race: u32, bytes: Option<Vec<u8>>) {
 
 fn apply_battle_result(win: bool, terr: i32, race: u32) {
     let mut bytes: Option<Vec<u8>> = None;
-    if let Some((Backend::Dxp2, _base, holder)) = campaign_backend() {
-        unsafe {
+    match campaign_backend() {
+        Some((Backend::Dxp2, _base, holder)) => unsafe {
             let state = *(holder as *const usize).add(1);
             if state != 0 {
                 let begin = read_u64(state + 0x108);
@@ -1746,7 +1885,52 @@ fn apply_battle_result(win: bool, terr: i32, race: u32) {
                     }
                 }
             }
-        }
+        },
+        Some((Backend::Dxp3, _base, holder)) => unsafe {
+            let state = *(holder as *const usize).add(1);
+            if state != 0 {
+                let begin = read_u64(state + 0xA0);
+                let end = read_u64(state + 0xA8);
+                let n = if end > begin { ((end - begin) / 8) as i32 } else { 0 };
+                if win && terr >= 0 && terr < n {
+                    let rec = read_u64(begin + terr as usize * 8);
+                    if rec != 0 {
+                        let old = *(rec as *const u32);
+                        *(rec as *mut u32) = race;
+                        *(rec as *mut u32).add(2) = 0;
+                        *(state as *mut u8).add(0x50) = 1;
+                        log_line(&format!("battle result: in-memory capture terr={} -> race={} (old={})", terr, race, old));
+                    }
+                    let saved: [(usize, u32); 7] = [
+                        (0x7C, *(state as *const u32).add(0x7C / 4)),
+                        (0x80, *(state as *const u32).add(0x80 / 4)),
+                        (0x84, *(state as *const u32).add(0x84 / 4)),
+                        (0xDC, *(state as *const u32).add(0xDC / 4)),
+                        (0xE0, *(state as *const u32).add(0xE0 / 4)),
+                        (0xE4, *(state as *const u32).add(0xE4 / 4)),
+                        (0xE8, *(state as *const u32).add(0xE8 / 4)),
+                    ];
+                    let saved_f = *(state as *const f32).add(0x268 / 4);
+                    let saved_b8 = *(state as *const u8).add(0x08);
+                    *(state as *mut u32).add(0x7C / 4) = 0xFFFF_FFFF;
+                    *(state as *mut u32).add(0x80 / 4) = 0xFFFF_FFFF;
+                    *(state as *mut u32).add(0x84 / 4) = 0xFFFF_FFFF;
+                    *(state as *mut u32).add(0xDC / 4) = 0xFFFF_FFFF;
+                    *(state as *mut u32).add(0xE0 / 4) = 0xFFFF_FFFF;
+                    *(state as *mut u32).add(0xE4 / 4) = 0;
+                    *(state as *mut u32).add(0xE8 / 4) = 0;
+                    *(state as *mut f32).add(0x268 / 4) = -1.0;
+                    *(state as *mut u8).add(0x08) = 0;
+                    bytes = metamap_capture();
+                    for (off, val) in saved {
+                        *(state as *mut u32).add(off / 4) = val;
+                    }
+                    *(state as *mut f32).add(0x268 / 4) = saved_f;
+                    *(state as *mut u8).add(0x08) = saved_b8;
+                }
+            }
+        },
+        _ => {}
     }
     persist_result(win, terr, race, bytes);
     log_line("battle result: applied");
@@ -1763,6 +1947,26 @@ extern "system" fn dxp2_on_win(player: usize) {
 
 extern "system" fn dxp2_on_lose(player: usize) {
     let team = unsafe { dxp2_player_team(player) };
+    if let Ok(mut g) = PENDING_RESULT.lock() {
+        if g.is_none() {
+            *g = Some((team, true));
+        }
+    }
+}
+
+extern "system" fn dxp3_on_win(player: usize) {
+    let team = unsafe { dxp3_player_team(player) };
+    log_line(&format!("hook dxp3 win: player={:x} team={}", player, team));
+    if let Ok(mut g) = PENDING_RESULT.lock() {
+        if g.is_none() {
+            *g = Some((team, false));
+        }
+    }
+}
+
+extern "system" fn dxp3_on_lose(player: usize) {
+    let team = unsafe { dxp3_player_team(player) };
+    log_line(&format!("hook dxp3 lose: player={:x} team={}", player, team));
     if let Ok(mut g) = PENDING_RESULT.lock() {
         if g.is_none() {
             *g = Some((team, true));
@@ -1837,20 +2041,24 @@ pub fn ensure_result_hooks() -> (bool, bool) {
         log_line("result hooks: disabled by env");
         return (false, false);
     }
-    let base = unsafe { module_base(&b"DXP2Mod.dll\0"[..]) };
+    let (dll, win_rva, lose_rva, on_win, on_lose, tag): (&[u8], usize, usize, usize, usize, &str) = match marker_backend().or_else(|| campaign_backend().map(|(k, _, _)| k)).unwrap_or(Backend::Dxp3) {
+        Backend::Dxp2 => (&b"DXP2Mod.dll\0"[..], DXP2_SET_TEAM_WIN, DXP2_SET_PLAYER_LOSE, dxp2_on_win as usize, dxp2_on_lose as usize, "dxp2"),
+        Backend::Dxp3 => (&b"DXP3Mod.dll\0"[..], DXP3_SET_TEAM_WIN, DXP3_SET_PLAYER_LOSE, dxp3_on_win as usize, dxp3_on_lose as usize, "dxp3"),
+    };
+    let base = unsafe { module_base(dll) };
     if base == 0 {
         return (false, false);
     }
-    let a = unsafe { hook_dxp2(base, DXP2_SET_TEAM_WIN, 15, dxp2_on_win as usize, "win") };
-    let b = unsafe { hook_dxp2(base, DXP2_SET_PLAYER_LOSE, 15, dxp2_on_lose as usize, "lose") };
+    let a = unsafe { hook_dxp2(base, win_rva, 15, on_win, "win") };
+    let b = unsafe { hook_dxp2(base, lose_rva, 15, on_lose, "lose") };
     let w = w40k_base();
     let v = if w != 0 { unsafe { hook_dxp2(w, 0xca83e0, 15, w40k_on_victory as usize, "victory") } } else { false };
     if a && b {
         RESULT_HOOKS.store(true, Ordering::SeqCst);
-        log_line(&format!("result hooks: installed win=1 lose=1 victory={} base={:x}", v, base));
+        log_line(&format!("result hooks: installed backend={} win=1 lose=1 victory={} base={:x}", tag, v, base));
     } else if a || b {
         RESULT_HOOKS.store(true, Ordering::SeqCst);
-        log_line(&format!("result hooks: partial win={} lose={} victory={} base={:x}", a, b, v, base));
+        log_line(&format!("result hooks: partial backend={} win={} lose={} victory={} base={:x}", tag, a, b, v, base));
     }
     (a, b)
 }
@@ -1985,6 +2193,22 @@ mod tests {
         let mut ss2 = ss.clone();
         assert!(relocate_commander(&mut ss2, 4).is_none());
         assert_eq!(ss2, ss);
+    }
+
+    #[test]
+    fn kaurava_scenario_table() {
+        assert_eq!(scenario_territory_dxp3("4P_Broken_Lands"), 19);
+        assert_eq!(scenario_territory_dxp3("6p_irridene"), 15);
+        assert_eq!(scenario_territory_dxp3("8P_Upper_Wastes_Attack_Skirmish"), 18);
+        assert_eq!(scenario_territory_dxp3("8p_peninsula of iseult_attack_skirmish"), 24);
+        assert_eq!(scenario_territory_dxp3("8p_peninsula_of_iseult_attack_skirmish"), 24);
+        assert_eq!(scenario_territory_dxp3("stronghold_ork"), 10);
+        assert_eq!(scenario_territory_dxp3("stronghold_dark_eldar"), 30);
+        assert_eq!(scenario_territory_dxp3("stronghold_sisters"), 1);
+        assert_eq!(scenario_territory_dxp3("stronghold_necron"), 22);
+        assert_eq!(scenario_territory_dxp3("4p_eres_badlands"), -1);
+        assert_eq!(scenario_territory_dxp2("4P_Eres_Badlands"), 17);
+        assert_eq!(scenario_territory_dxp2("4p_broken_lands"), -1);
     }
 
     #[test]
