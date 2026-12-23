@@ -53,7 +53,35 @@ fn marker_value() -> Option<String> {
     std::fs::read_to_string(path).ok()
 }
 
+fn launch_module() -> Option<&'static [u8]> {
+    let mut it = std::env::args().skip(1);
+    while let Some(a) = it.next() {
+        if a.eq_ignore_ascii_case("-modname") {
+            if let Some(m) = it.next() {
+                let t = m.trim().to_ascii_lowercase();
+                if t == "kronuscoopdc" {
+                    return Some(b"DXP2Mod");
+                }
+                if t == "kronuscoop" {
+                    return Some(b"DXP3Mod");
+                }
+                if t == "kronuscoopdow" {
+                    return Some(b"W40kMod");
+                }
+                if t == "kronuscoopwa" {
+                    return Some(b"WXPMod");
+                }
+            }
+            break;
+        }
+    }
+    None
+}
+
 pub(crate) fn has_module_marker() -> bool {
+    if launch_module().is_some() {
+        return true;
+    }
     marker_value()
         .or_else(|| std::env::var("KRONUSCOOP_MODULE").ok())
         .map(|s| !s.trim().is_empty())
@@ -61,6 +89,9 @@ pub(crate) fn has_module_marker() -> bool {
 }
 
 pub(crate) fn target_module_name() -> &'static [u8] {
+    if let Some(m) = launch_module() {
+        return m;
+    }
     let raw = marker_value().or_else(|| std::env::var("KRONUSCOOP_MODULE").ok());
     if let Some(s) = raw {
         let t = s.trim().to_ascii_lowercase();

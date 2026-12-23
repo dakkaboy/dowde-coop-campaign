@@ -46,7 +46,7 @@ If the MSVC or SDK libraries are somewhere else, edit `$vcLib` and `$sdkLib` at 
 
 ## Install
 
-Copy `KronusCoop.module` (Soulstorm, backend DXP3), `KronusCoopDC.module` (Dark Crusade, backend DXP2), `KronusCoopDoW.module` (original Dawn of War, backend W40kMod), `KronusCoopWA.module` (Winter Assault, backend WXPMod), `KronusCoopMod.dll`, the `KronusCoop` folder and the `KronusCoopLin` folder into the game folder. The backend is selected by `KronusCoop\campaign_module.txt` (`ss`, `dc`, `dow` or `wa`). Launch from a `.bat` that writes the marker and starts `W40k.exe -wkdir . -modname <module> -dev -nomovies` (module names: `KronusCoop`, `KronusCoopDC`, `KronusCoopDoW`, `KronusCoopWA`), or run that command directly. No Mod Manager or Unification install is needed.
+Copy `KronusCoop.module` (Soulstorm, backend DXP3), `KronusCoopDC.module` (Dark Crusade, backend DXP2), `KronusCoopDoW.module` (original Dawn of War, backend W40kMod), `KronusCoopWA.module` (Winter Assault, backend WXPMod), `KronusCoopMod.dll`, the `KronusCoop` folder and the `KronusCoopLin` folder into the game folder. Each module selects its backend from the launched module name (`-modname KronusCoop`, `KronusCoopDC`, `KronusCoopDoW` or `KronusCoopWA`); `KronusCoop\campaign_module.txt` is only a fallback. Start the game normally and pick the co-op module in the game's Mods menu, or launch it from the game's Mod Manager / a shortcut with `W40k.exe -modname <module> -dev -nomovies`. No separate launcher or Unification install is needed.
 
 ## Known limits
 
