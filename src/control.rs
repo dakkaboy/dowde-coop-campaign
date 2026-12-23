@@ -323,6 +323,21 @@ pub fn on_host_line(line: &str) {
     }
 }
 
+#[cfg(test)]
+pub(crate) fn take_host_lines_for_test() -> Vec<String> {
+    HOST_REQS.lock().map(|mut g| g.drain(..).collect()).unwrap_or_default()
+}
+
+#[cfg(test)]
+pub(crate) fn apply_wire_state_for_test(text: &str) {
+    apply_wire_state(text);
+}
+
+#[cfg(test)]
+pub(crate) fn table_snapshot_for_test() -> Vec<(u8, u32, u32)> {
+    table_snapshot().iter().map(|(k, v)| (k.kind, k.id, *v)).collect()
+}
+
 fn send_wire_state() {
     if is_client_role() {
         return;
@@ -1264,6 +1279,9 @@ pub fn control_tick() {
 }
 
 #[cfg(test)]
+pub(crate) static TEST_LOCK: Mutex<()> = Mutex::new(());
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -1273,6 +1291,7 @@ mod tests {
 
     #[test]
     fn wire_state_roundtrip_and_monotonic() {
+        let _g = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let mut src = HashMap::new();
         src.insert(k(3, 50000), 1000);
         src.insert(k(2, 2513), 1003);
@@ -1293,6 +1312,7 @@ mod tests {
 
     #[test]
     fn order_plan_respects_first_controller() {
+        let _g = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let mut snap = HashMap::new();
         let keys = vec![k(3, 50000), k(3, 50001)];
         let plain = plan_order(&snap, 1000, &keys).unwrap();
@@ -1307,6 +1327,7 @@ mod tests {
 
     #[test]
     fn selection_plan_claim_release_and_suppress() {
+        let _g = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let empty = HashMap::new();
         let sel: HashSet<Key> = [k(3, 50000), k(2, 2513)].into_iter().collect();
         let no = HashSet::new();
@@ -1340,6 +1361,7 @@ mod tests {
 
     #[test]
     fn key_parse_roundtrip() {
+        let _g = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         for key in [k(2, 2513), k(3, 50000)] {
             assert_eq!(parse_key(&key_text(key)), Some(key));
         }

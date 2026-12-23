@@ -1873,4 +1873,41 @@ mod tests {
         assert_eq!(HELLO_EVENTS_VER, "2");
         assert_ne!(HELLO_EVENTS_VER, "1");
     }
+
+    #[test]
+    fn control_sync_roundtrip() {
+        let _sync = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _ctl = crate::control::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = temp_root("control");
+        std::env::set_var("KRONUS_SYNC_DIR", &dir);
+        let port = free_port();
+        start_host_at(port, "pw".to_string(), dir.clone());
+        std::thread::sleep(Duration::from_millis(250));
+        let c = start_client_instance("127.0.0.1", port, "pw", 0, dir.clone());
+        *ACTIVE_CLIENT.lock().unwrap() = Some(c.clone());
+        assert!(wait_for(5000, || c.connected.load(Ordering::SeqCst) == 1), "client connected");
+        assert!(wait_for(
+            5000,
+            || HOST_CONNS.lock().map(|g| g.iter().any(|e| e.2)).unwrap_or(false)
+        ), "host sees event-capable client");
+
+        assert!(send_client_ctrl("CTRL CLAIM 1003 3:50000,2:2513\n"), "send CTRL line");
+        assert!(wait_for(5000, || {
+            crate::control::take_host_lines_for_test()
+                .iter()
+                .any(|l| l == "CTRL CLAIM 1003 3:50000,2:2513")
+        }), "host receives CTRL line");
+
+        crate::control::apply_wire_state_for_test("S|500|");
+        assert_eq!(broadcast_event(KIND_CONTROL, b"S|501|3:50000:1000|2:2513:1003"), 1);
+        assert!(wait_for(5000, || {
+            let t = crate::control::table_snapshot_for_test();
+            t.contains(&(3, 50000, 1000)) && t.contains(&(2, 2513, 1003))
+        }), "client applies control state frame");
+        c.stop();
+        stop_all();
+        if let Ok(mut g) = ACTIVE_CLIENT.lock() {
+            *g = None;
+        }
+    }
 }
