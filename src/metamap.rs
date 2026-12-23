@@ -428,7 +428,19 @@ fn marker_backend() -> Option<Backend> {
     if !crate::has_module_marker() {
         return None;
     }
-    Some(if crate::target_module_name() == b"DXP3Mod" { Backend::Dxp3 } else { Backend::Dxp2 })
+    let name = crate::target_module_name();
+    if name == b"DXP3Mod" {
+        Some(Backend::Dxp3)
+    } else if name == b"DXP2Mod" {
+        Some(Backend::Dxp2)
+    } else {
+        None
+    }
+}
+
+pub fn is_linear_campaign() -> bool {
+    let name = crate::target_module_name();
+    name == b"W40kMod" || name == b"WXPMod"
 }
 
 fn campaign_backend() -> Option<(Backend, usize, usize)> {

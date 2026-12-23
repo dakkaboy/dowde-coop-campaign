@@ -1,0 +1,108 @@
+-- Campaign
+
+Name = "$719002"
+
+ModName = "KronusCoopWA"
+
+-- the name of the sub-folder in  /Movies/ where 
+-- this campaign's briefing movies are retrieved from
+MissionVideoFolder = "DOWMissions"
+
+CampaignIntro =
+{
+   -- name of the movie to show the first time this campaign is played
+   -- it should be on the Movies folder
+   movie= "wxp_disorder",
+
+   -- the icon to show in the campaign, the file should be on Art\UI\Textures
+   icon = "wxp_movie_icon",
+   
+   -- localized text to be shown on the top left of the movie screen
+   description =  "$1099060",
+}
+
+Missions =
+{
+
+--PLEASE NOTE THIS IS THE PREVIOUS "DISORDER 2" aka. Gather the Clans
+--IT NOW OCCUPIES THE #1 SLOT
+	{
+        name = "$719021",
+		mission_file = "MSD2",
+		skiptonextmission = 0,
+		load_music = "loadingmusic/loop_msd2",
+		skip_briefing = 1,
+		load_screen_text_line1 = "$719050",
+		load_screen_text_line2 = "$719051"
+	},
+
+--PLEASE NOTE THIS IS THE PREVIOUS "DISORDER 1" aka. The Hunter
+--IT NOW OCCUPIES THE #2 SLOT
+	{
+        name = "$719020",
+		mission_file = "MSD1",
+		skiptonextmission = 0,
+		load_music = "loadingmusic/loop_msd1",
+		skip_briefing = 1,
+		load_screen_text_line1 = "$719052",
+		load_screen_text_line2 = "$719053"
+	},
+	
+	{
+        name = "$719022",
+		mission_file = "MSD3",
+		skiptonextmission = 0,
+		load_music = "loadingmusic/loop_msd3",
+		skip_briefing = 1,
+		load_screen_text_line1 = "$719054",
+		load_screen_text_line2 = "$719055"
+	},
+	
+	{
+        name = "$719023",
+		mission_file = "MSD4",
+		skiptonextmission = 0,
+		load_music = "loadingmusic/loop_msd4",
+		skip_briefing = 1,
+		load_screen_text_line1 = "$719056",
+		load_screen_text_line2 = "$719057"
+	},
+	
+	{
+        name = "$719024",
+		mission_file = "MSD5C",
+		skiptonextmission = 0,
+		load_music = "loadingmusic/loop_msd5c",
+		skip_briefing = 1,
+		load_screen_text_line1 = "$719058",
+		load_screen_text_line2 = "$719059",
+		last_mission = true,
+	},
+	
+	{
+        name = "$719025",
+		mission_file = "MSD5O",
+		skiptonextmission = 0,
+		load_music = "loadingmusic/loop_msd5o",
+		skip_briefing = 1,
+		load_screen_text_line1 = "$719060",
+		load_screen_text_line2 = "$719061",
+		last_mission = true,
+	},
+	
+	
+--[[	{
+        name = "$719000",
+		mission_file = "MissionName",
+		skiptonextmission = 0,
+		mission_audio = "MS02-Briefing",
+		mission_music = "ambient_ingame_01",
+		mission_music_volume = 75,
+		mission_description = "$719000",
+		mission_facts = 
+			{
+				"$600030",
+				"$600032",
+			}
+	},]]
+}

@@ -1,0 +1,1153 @@
+-- -----------------------------------------------------------------
+-- Mission Name - NISLets and Intel Events
+--
+-- (c) 2005 Relic Entertainment
+-- -----------------------------------------------------------------
+
+EVENTS = {}
+
+-------------------------------------------------
+--[[ INTEL EVENTS ]]
+-------------------------------------------------
+
+
+EVENTS.IE_Objective_Breach_Outer_Gate = function()
+
+	Util_SetIE( true )
+
+	CTRL.Actor_PlaySpeech( ACT.Sturnn, 806000 )	
+	CTRL.WAIT()
+
+	Util_SetIE( false )
+
+end
+
+EVENTS.IE_Objective_Breach_Inner_Gate_Complete = function()
+
+	Util_SetIE( true )
+
+	CTRL.Actor_PlaySpeech( ACT.Commissar, 806019 )	
+	CTRL.WAIT()
+	
+	CTRL.Actor_PlaySpeech( ACT.Sturnn, 806020 )	
+	CTRL.WAIT()
+
+	Util_SetIE( false )
+	
+end
+
+EVENTS.IE_Objective_Breach_Inner_Sanctum_Complete = function()
+
+	Util_SetIE( true )
+	
+	EGroup_SetPlayerOwner("eg_Warehouse_Turrets", g_Player1)
+	EGroup_SetPlayerOwner("eg_Spaceport_Turrets", g_Player1)
+	
+	Util_SetIE( false )
+	
+end
+
+
+
+EVENTS.IE_Blood_Gate_Foul_Protection = function()
+
+	Util_SetIE( true )
+
+	CTRL.Actor_PlaySpeech( ACT.Commissar, 806003 )	
+	CTRL.WAIT()
+
+	CTRL.Actor_PlaySpeech( ACT.Sturnn, 806004 )	
+	CTRL.WAIT()
+
+	Util_SetIE( false )
+	
+end
+
+
+EVENTS.IE_Portal_Enter = function()
+
+	Util_SetIE( true )
+
+	CTRL.Actor_PlaySpeech( ACT.Taldeer, 806015 )	
+	CTRL.WAIT()
+	
+	CTRL.Actor_PlaySpeech( ACT.Taldeer, 806016 )	
+	CTRL.WAIT()
+
+	EGroup_SetPlayerOwner("eg_Webway5", g_Player3)
+	
+	Util_SetIE( false )
+
+end
+
+
+EVENTS.IE_Objective_Near_Sentinel_Warehouse = function()
+
+	Util_SetIE( true )
+
+	CTRL.Actor_PlaySpeech( ACT.Sturnn, 806009 )	
+	CTRL.WAIT()
+	
+	CTRL.Actor_PlaySpeech( ACT.Sturnn, 806010 )	
+	CTRL.WAIT()
+	
+	
+	Util_SetIE( false )
+
+end
+
+
+EVENTS.IE_Objective_Near_Armor_Dropzone = function()
+
+	Util_SetIE( true )
+
+	CTRL.Actor_PlaySpeech( ACT.Sturnn, 806011 )	
+	CTRL.WAIT()
+	
+	CTRL.Actor_PlaySpeech( ACT.Sturnn, 806012 )	
+	CTRL.WAIT()
+
+	
+	Util_SetIE( false )
+
+end
+
+
+EVENTS.IE_Capture_Strategic_Points = function()
+
+	Util_SetIE( true )
+
+	CTRL.Actor_PlaySpeech( ACT.Sturnn, 806007 )	
+	CTRL.WAIT()
+	
+	Util_SetIE( false )
+
+end
+
+
+EVENTS.IE_Keep_Strategic_Points = function() 
+	Util_SetIE( true )
+
+	CTRL.Actor_PlaySpeech( ACT.Sturnn, 806008 )	
+	CTRL.WAIT()
+	
+	Util_SetIE( false )
+
+end
+
+EVENTS.IE_Tactica = function()
+
+	Util_SetIE( true )
+
+	CTRL.Actor_PlaySpeech( ACT.Sturnn, 806026 )	
+	CTRL.WAIT()
+	
+	Util_SetIE( false )
+
+end
+
+EVENTS.IE_Turrets = function()
+
+	Util_SetIE( true )
+
+	CTRL.Actor_PlaySpeech( ACT.Sturnn, 806025 )	
+	CTRL.WAIT()
+	
+	Util_SetIE( false )
+
+end
+
+EVENTS.IE_Central_Raptors = function()
+
+	Util_SetIE( true )
+
+	CTRL.Actor_PlaySpeech( ACT.Sturnn, 806023 )	
+	CTRL.WAIT()
+	
+	Util_SetIE( false )
+
+end
+
+
+EVENTS.IE_Infantry_Commands = function()
+
+	Util_SetIE( true )
+
+	CTRL.Actor_PlaySpeech( ACT.Sturnn, 806022 )	
+	CTRL.WAIT()
+	
+	Util_SetIE( false )
+
+end
+
+
+EVENTS.IE_Guard_ImBack = function()
+	Util_SetIE( true )
+	CTRL.Actor_PlaySpeech( ACT.Sturnn, 1099004 )	
+	CTRL.WAIT()
+	Util_SetIE( false )
+end
+
+EVENTS.IE_Eldar_ImBack = function()
+	Util_SetIE( true )
+	CTRL.Actor_PlaySpeech( ACT.Taldeer, 1099002 )	
+	CTRL.WAIT()
+	Util_SetIE( false )
+end
+
+
+-------------------------------------------------
+--[[ MID MISSION NIS: NAME ]]
+-------------------------------------------------
+
+EVENTS.NIS_MidName = function()		
+
+	CTRL.W40k_Letterbox( true, 1)
+	CTRL.WAIT()
+	
+	CTRL.Event_Delay( 5 )
+	CTRL.WAIT()
+	
+	CTRL.W40k_Letterbox( false, 1)
+	CTRL.WAIT()
+
+end
+
+
+-------------------------------------------------
+--[[ MISSION TWIST ]]
+-------------------------------------------------
+
+--[[ -  This is the end of the twist period and the player now switches back to the Imperials]]
+
+EVENTS.NIS_Moment_Return = function()		
+
+	Fade_Start( 2, false )
+
+	CTRL.W40k_Letterbox( true, 1)
+	CTRL.WAIT()
+	
+	FOW_RevealAll()
+	
+	EGroup_SetAvgHealth("eg_Blood_Gate", 0)
+
+	CTRL.Event_Delay( 3 )
+	CTRL.WAIT()
+	
+	Fade_Start( 2, true )
+	
+	SGroup_DeSpawn("sg_Farseer_Taldeer")
+	SGroup_DeSpawn("sg_Eldar_Force")
+	
+	CPath_PresetCamera( "canim_D", "Start", "Start" )
+
+
+	
+	Util_CreateSquadsAtMarkerEx(g_Player2, "sg_Secondary_Defenders1", "chaos_marine_squad", "mkr_Chaos_Secondary_Defenders1", 1, 7)
+	Util_CreateSquadsAtMarkerEx(g_Player2, "sg_Secondary_Defenders2", "chaos_squad_raptor", "mkr_Chaos_Secondary_Defenders2", 1, 8)
+	Util_CreateSquadsAtMarkerEx(g_Player2, "sg_Secondary_Defenders3", "chaos_marine_squad", "mkr_Chaos_Secondary_Defenders3", 1, 5)
+	
+
+	Rule_AddOneShot(Rule_Autosave_MissionTwistBack, 3)
+	Rule_AddOneShot(Rule_Check_Reinforcements, 0)
+	Rule_Remove(Rule_Random_Target_Selection)
+	W40k_SwitchToPlayer(g_Player1, false)
+	
+	--[[turn on appropriate pings]]
+	MSO1_SwitchPings_Switch(g_Player1)
+	Rule_AddInterval(Rule_Objective_Take_Out_Artillery, 4)
+	
+	Playlist_Manager( PC_Music, t_music_blood_gate_doa, true, false , {20, 40})
+	FOW_Reset()
+	
+	SGroup_SetHealthInvulnerable("sg_Chaos_Artillery", false)
+	
+	CTRL.W40k_Letterbox( false, 2)
+	CPath_Blendout( 1 )
+	CTRL.WAIT()
+
+end
+
+--[[switch from IG to eldar]]
+
+EVENTS.NIS_Moment_Deux = function()		
+
+	Fade_Start( 2, false )
+	
+	CTRL.W40k_Letterbox( true, 1)
+	CTRL.WAIT()
+
+	Playlist_Manager( PC_Music, t_music_silence, true, true , {20, 40})
+
+	SGroup_AddGroup(SGroup_CreateIfNotFound("sg_AllSquads"), Player_GetSquads(g_Player1))
+	SGroup_AddGroup(SGroup_CreateIfNotFound("sg_AllSquads"), SGroup_CreateIfNotFound("sg_Gap_Cultist1"))
+	SGroup_AddGroup(SGroup_CreateIfNotFound("sg_AllSquads"), SGroup_CreateIfNotFound("sg_Gap_Cultist2"))
+	SGroup_AddGroup(SGroup_CreateIfNotFound("sg_AllSquads"), SGroup_CreateIfNotFound("sg_Gap_Cultist3"))
+	SGroup_AddGroup(SGroup_CreateIfNotFound("sg_AllSquads"), SGroup_CreateIfNotFound("sg_Gap_Cultist4"))
+
+	EGroup_DeSpawn("eg_Chaos_Temple_Left")
+	EGroup_DeSpawn("eg_Chaos_Temple_Right")
+	EGroup_DeSpawn("eg_Chaos_Turrets")
+	
+	SGroup_DeSpawn("sg_AllSquads")
+	
+	MSO1_SwitchPings_RemovePing("pg_Bloodgate")
+
+	
+	local pos1 = Marker_GetPosition (Marker_FromName("mkr_Boom1", "basic_marker" ))
+	local pos2 = Marker_GetPosition (Marker_FromName("mkr_Boom2", "basic_marker" ))
+	local pos3 = Marker_GetPosition (Marker_FromName("mkr_Boom3", "basic_marker" ))
+	local pos4 = Marker_GetPosition (Marker_FromName("mkr_Boom4", "basic_marker" ))
+	local pos5 = Marker_GetPosition (Marker_FromName("mkr_Actor_Troops8", "basic_marker" ))
+	local pos6 = Marker_GetPosition (Marker_FromName("mkr_Actor_Troops10", "basic_marker" ))
+	local pos7 = Marker_GetPosition (Marker_FromName("mkr_Actor_Troops9", "basic_marker" ))
+	local pos8 = Marker_GetPosition (Marker_FromName("mkr_Drop_In_Right", "basic_marker" ))
+	local smallsplosion = "data:Art/Events/ground_impact/Impact_Artillery_L_Dirt.events"
+	local bigsplosion = "data:Art/Events/Guard/Weapons/Baneblade_Cannon_hit_rock"
+	
+	FOW_RevealAll()
+	
+	Fade_Start( 2, true )
+	
+	
+	CTRL.Actor_PlaySpeech( ACT.Commissar, 806003 )	
+		CTRL.SUB()
+			CPath_Start("canim_B_A", "start", "end")
+			
+			--[[creating IG cannon fodder]]
+			Util_CreateSquadsAtMarkerEx(g_Player1, "sg_Actor_Troop1", "guard_squad_sentinel", "mkr_Actor_Troops1", 1, 1)
+			SGroup_AddGroup(SGroup_CreateIfNotFound("sg_All_Trooper_Actors"), SGroup_CreateIfNotFound("sg_Actor_Troop1"))
+			
+			Util_CreateSquadsAtMarkerEx(g_Player1, "sg_Actor_Troop2", "guard_squad_sentinel", "mkr_Actor_Troops2", 1, 1)
+			SGroup_AddGroup(SGroup_CreateIfNotFound("sg_All_Trooper_Actors"), SGroup_CreateIfNotFound("sg_Actor_Troop2"))
+		
+			Util_CreateSquadsAtMarkerEx(g_Player1, "sg_Actor_Troop3", "guard_squad_guardsmen", "mkr_Actor_Troops3", 1, 7)
+			SGroup_AddGroup(SGroup_CreateIfNotFound("sg_All_Trooper_Actors"), SGroup_CreateIfNotFound("sg_Actor_Troop3"))
+			
+			Util_CreateSquadsAtMarkerEx(g_Player1, "sg_Actor_Troop4", "guard_squad_guardsmen", "mkr_Actor_Troops4", 1, 6)
+			SGroup_AddGroup(SGroup_CreateIfNotFound("sg_All_Trooper_Actors"), SGroup_CreateIfNotFound("sg_Actor_Troop4"))
+		
+			Util_CreateSquadsAtMarkerEx(g_Player1, "sg_Actor_Troop5", "guard_squad_guardsmen", "mkr_Actor_Troops5", 1, 9)
+			SGroup_AddGroup(SGroup_CreateIfNotFound("sg_All_Trooper_Actors"), SGroup_CreateIfNotFound("sg_Actor_Troop5"))
+			
+			Util_CreateSquadsAtMarkerEx(g_Player1, "sg_Actor_Troop6", "guard_squad_guardsmen", "mkr_Actor_Troops6", 1, 4)
+			SGroup_AddGroup(SGroup_CreateIfNotFound("sg_All_Trooper_Actors"), SGroup_CreateIfNotFound("sg_Actor_Troop6"))
+				
+			Util_CreateSquadsAtMarkerEx(g_Player1, "sg_Actor_Troop8", "guard_squad_guardsmen", "mkr_Actor_Troops8", 2, 9)
+			SGroup_AddGroup(SGroup_CreateIfNotFound("sg_All_Trooper_Actors"), SGroup_CreateIfNotFound("sg_Actor_Troop8"))
+			
+			Util_CreateSquadsAtMarkerEx(g_Player1, "sg_Actor_Troop9", "guard_squad_guardsmen", "mkr_Actor_Troops9", 2, 8)
+			SGroup_AddGroup(SGroup_CreateIfNotFound("sg_All_Trooper_Actors"), SGroup_CreateIfNotFound("sg_Actor_Troop9"))
+			
+			Util_CreateSquadsAtMarkerEx(g_Player1, "sg_Actor_Troop10", "guard_squad_guardsmen", "mkr_Actor_Troops10", 2, 7)
+			SGroup_AddGroup(SGroup_CreateIfNotFound("sg_All_Trooper_Actors"), SGroup_CreateIfNotFound("sg_Actor_Troop10"))
+			
+				--[[creating the farseer]]
+			Util_CreateSquadsAtMarkerEx(g_Player3, "sg_Actor_Troop7", "eldar_squad_farseer", "mkr_Actor_Farseer", 1, 1)
+			SGroup_AddGroup(SGroup_CreateIfNotFound("sg_All_Trooper_Actors"), SGroup_CreateIfNotFound("sg_Actor_Troop7"))
+			Cmd_SetStance("sg_Actor_Troop7", STANCE_CeaseFire)
+			
+			Cmd_SetStance("sg_Actor_Troop1", STANCE_StandGround)
+			Cmd_SetStance("sg_Actor_Troop2", STANCE_StandGround)
+		
+			SGroup_FaceMarker("sg_Actor_Troop7","mkr_Chaos_Spawn2")
+			
+			
+			
+		
+			Sound_PlayStinger("stinger_mso1_thedaemongate")
+			
+			World_FXEvent (smallsplosion, pos2)
+			
+			World_FXEvent (smallsplosion, pos1)
+			
+			CTRL.Event_Delay(1)
+			CTRL.WAIT()
+			
+			World_FXEvent (smallsplosion, pos1)
+	
+			World_FXEvent (bigsplosion, pos3)
+			
+			CTRL.Event_Delay(1)
+			CTRL.WAIT()
+			
+			World_FXEvent (smallsplosion, pos2)
+			
+		CTRL.END()
+	CTRL.WAIT()
+	CTRL.Actor_PlaySpeech( ACT.Sturnn, 806004 )	
+		CTRL.SUB()
+			World_FXEvent (smallsplosion, pos2)
+			
+			World_FXEvent (smallsplosion, pos3)
+			
+			CTRL.Event_Delay(1)
+			CTRL.WAIT()
+			
+			World_FXEvent (bigsplosion, pos1)
+		CTRL.END()
+	CTRL.WAIT()
+	
+	
+	
+	CTRL.Actor_PlaySpeech( ACT.Taldeer, 806005 )	
+			Actor_SetFromSGroup(ACT.Taldeer, "sg_Actor_Troop7")
+		CTRL.SUB()
+		
+			CPath_CutToPath( "canim_B_C", "Start", "End" )
+		
+			World_FXEvent (smallsplosion, pos4)
+			Cmd_EntityCastAbilityPos("eg_Thrower", "sp_dxp_abilities_throw_med", pos4)
+			
+			World_FXEvent (bigsplosion, pos5)
+			Cmd_EntityCastAbilityPos("eg_Thrower", "sp_dxp_abilities_throw_med", pos5)
+			
+			CTRL.Event_Delay(1)
+			CTRL.WAIT()
+			
+			World_FXEvent (smallsplosion, pos5)
+			Cmd_EntityCastAbilityPos("eg_Thrower", "sp_dxp_abilities_throw_med", pos5)
+							
+			CTRL.Event_Delay(1)
+			CTRL.WAIT()
+			
+			World_FXEvent (smallsplosion, pos6)
+			Cmd_EntityCastAbilityPos("eg_Thrower", "sp_dxp_abilities_throw_med", pos6)
+			Actor_Clear(ACT.Taldeer)
+		CTRL.END()
+	CTRL.WAIT()
+	
+	CTRL.Actor_PlaySpeech( ACT.Taldeer, 806013 )	
+		Actor_SetFromSGroup(ACT.Taldeer, "sg_Actor_Troop7")
+		CTRL.SUB()
+		
+			World_FXEvent (bigsplosion, pos4)
+			Cmd_EntityCastAbilityPos("eg_Thrower", "sp_dxp_abilities_throw_med", pos7)
+			
+			CTRL.Event_Delay(1)
+			CTRL.WAIT()
+					
+			World_FXEvent (smallsplosion, pos5)
+			Cmd_EntityCastAbilityPos("eg_Thrower", "sp_dxp_abilities_throw_med", pos5)
+			
+			World_FXEvent (smallsplosion, pos5)
+			Cmd_EntityCastAbilityPos("eg_Thrower", "sp_dxp_abilities_throw_med", pos6)
+			
+			CTRL.Event_Delay(1)
+			CTRL.WAIT()
+			
+			World_FXEvent (bigsplosion, pos4)
+			Cmd_EntityCastAbilityPos("eg_Thrower", "sp_dxp_abilities_throw_med", pos7)
+			
+			CTRL.Event_Delay(1)
+			CTRL.WAIT()
+				Actor_Clear(ACT.Taldeer)
+		CTRL.END()
+	CTRL.WAIT()
+	
+	CTRL.Actor_PlaySpeech( ACT.Taldeer, 806014 )	
+		Actor_SetFromSGroup(ACT.Taldeer, "sg_Actor_Troop7")
+		CTRL.SUB()
+		
+			World_FXEvent (smallsplosion, pos1)
+			Cmd_EntityCastAbilityPos("eg_Thrower", "sp_dxp_abilities_throw_med", pos8)
+			
+			World_FXEvent (smallsplosion, pos3)
+			Cmd_EntityCastAbilityPos("eg_Thrower", "sp_dxp_abilities_throw_med", pos7)
+			
+			CTRL.Event_Delay(1)
+			CTRL.WAIT()
+			
+			World_FXEvent (bigsplosion, pos2)
+			Cmd_EntityCastAbilityPos("eg_Thrower", "sp_dxp_abilities_throw_med", pos5)
+			
+			CTRL.Event_Delay(1)
+			CTRL.WAIT()
+			
+			World_FXEvent (smallsplosion, pos6)
+			Cmd_EntityCastAbilityPos("eg_Thrower", "sp_dxp_abilities_throw_med", pos6)
+			
+			CTRL.Event_Delay(5)
+			CTRL.WAIT()
+			
+
+			
+			CTRL.Event_Delay(1)
+			CTRL.WAIT()
+			
+			SGroup_FaceMarker("sg_Actor_Troop7", "mkr_Farseer_Face")
+			
+			CTRL.Event_Delay(1)
+			CTRL.WAIT()
+			
+			World_FXEventSquad("data:Art/Events/Unit_Upgrade_Morale_FX/Reinforce_Trooper", SGroup_FromName("sg_Actor_Troop7"))
+			SGroup_DeSpawn("sg_Actor_Troop7")
+			
+			CTRL.Event_Delay(1)
+			CTRL.WAIT()
+	
+		CTRL.END()
+	
+	CTRL.WAIT()
+	
+	--[[clearing actor table]]
+	Actor_Clear(ACT.Taldeer)
+	
+	MSO1_SwitchPings_Add(g_Player1, nil, "pg_Bloodgate", "mkr_Blood_Ping")
+	
+	--[[ - switching from the Imperial Guard to the Eldar]]
+	W40k_SwitchToPlayer(g_Player3, false)
+	
+	Playlist_Manager( PC_Music, t_music_eldar_switch, true, true , {20, 40})
+		
+	Rule_AddOneShot(Rule_Countdown_Stop, 1)
+		
+	CTRL.CPath_CutToPath("canim_Farseer", "start", "start")
+		CTRL.SUB()
+		
+			CTRL.Event_Delay(2)
+			CTRL.WAIT()
+		
+			Util_CreateSquadsAtMarker(g_Player3, "sg_Farseer_Taldeer", "eldar_squad_farseer","mkr_Eldar_Appearance", 1)
+			--[[ play the fx ]]
+			World_FXEventSquad("data:Art/Events/Unit_Upgrade_Morale_FX/Reinforce_Trooper", SGroup_FromName("sg_Farseer_Taldeer"))
+			
+			CTRL.Event_Delay(1)
+			CTRL.WAIT()
+			
+
+			
+			Cmd_SetMeleeStance("sg_Chaos_Artillery", MSTANCE_Ranged)
+			Cmd_SetStance("sg_Chaos_Artillery", STANCE_StandGround)
+			SGroup_SetHealthInvulnerable("sg_Chaos_Artillery", true)
+			
+			
+			
+		CTRL.END()
+	CTRL.WAIT()
+	
+	FOW_Reset()
+			
+		
+	
+	--[[turn on appropriate pings]]
+	MSO1_SwitchPings_Switch(g_Player3)
+		
+	--[[ - allowing the Eldar player to see Imperial units]]
+	World_EnablePlayerToPlayerFOW(g_Player1, g_Player3, false)
+	
+	--[[ - this will make certain the farseer is respawned when she dies]]
+	Rule_AddInterval(Rule_Taldeer_Track, 3)
+	
+	Rule_AddDelay(Rule_Eldar_Webway_Spawning, 1)
+
+	
+	Rule_AddDelay(Rule_Button_Eldar_Click, 1)
+	Rule_AddIntervalDelay(Rule_Objective_Remove_Enchantment, 1, 2)
+--	Rule_AddIntervalDelay(Rule_Objective_Eldar_Spawning, 1, 3)
+	
+
+	
+	Rule_AddOneShot(Rule_Autosave_MissionTwist, 3)
+		
+	Rule_Remove(Rule_Disorder_Generate)
+	Rule_Remove(Rule_Disorder_Generate)
+	
+	Rule_Remove(Rule_Disorder_Steal)
+	Rule_Remove(Rule_Raptor_Attack)
+	Rule_Remove(Rule_Raptor_Attack2)
+	Rule_Remove(Rule_Disorder_Generate3)
+	Rule_Remove(Rule_Disorder_Generate4)
+	
+
+	
+	CTRL.W40k_Letterbox( false, 2)
+	SGroup_DeSpawn("sg_All_Trooper_Actors")
+	SGroup_DestroyAllSquads("sg_All_Trooper_Actors")
+	EGroup_ReSpawn("eg_Chaos_Temple_Left")
+	EGroup_ReSpawn("eg_Chaos_Temple_Right")
+	EGroup_ReSpawn("eg_Chaos_Turrets")
+	SGroup_ReSpawn("sg_AllSquads")
+	SGroup_ReSpawn("sg_Guardian21")
+	SGroup_ReSpawn("sg_Guardian2")
+	SGroup_ReSpawn("sg_Guardian17")
+	SGroup_ReSpawn("sg_Guardian3")
+	SGroup_ReSpawn("sg_Guardian16")
+	SGroup_ReSpawn("sg_Guardian4")
+	SGroup_ReSpawn("sg_Guardian5")
+	SGroup_ReSpawn("sg_Guardian22")
+	SGroup_ReSpawn("sg_Guardian15")
+	SGroup_ReSpawn("sg_Khorne_Berserkers")
+	
+	
+	CPath_Blendout( 4 )
+	
+	Playlist_Manager( PC_Music, t_music_eldar_theme, true, false , {20, 40})
+	CTRL.WAIT()
+	
+end
+
+-------------------------------------------------
+--[[ OPENING NIS ]]
+-------------------------------------------------
+
+EVENTS.NIS_Opening = function()		
+	
+	--[[turn off events]]
+	Util_NIS_ToggleModifierEvents(g_Player1, false)
+	Util_NIS_ToggleModifierEvents(g_Player2, false)
+	Util_NIS_ToggleModifierEvents(g_Player4, false)
+	
+	
+	--[[set up the fake explosions]]
+	local pos1 = Marker_GetPosition (Marker_FromName("mkr_Actor_Chaos7", "basic_marker" ))
+	local pos2 = Marker_GetPosition (Marker_FromName("mkr_Actor_Chaos6", "basic_marker" ))
+	local pos3 = Marker_GetPosition (Marker_FromName("mkr_Actor_Chaos8", "basic_marker" ))
+	local pos4 = Marker_GetPosition (Marker_FromName("mkr_Boom5", "basic_marker" ))
+	local pos5 = Marker_GetPosition (Marker_FromName("mkr_Actor_Chaos_Dest4", "basic_marker" ))
+	local pos6 = Marker_GetPosition (Marker_FromName("mkr_Boom6", "basic_marker" ))
+	local pos7 = Marker_GetPosition (Marker_FromName("mkr_Boom7", "basic_marker" ))
+	local pos8 = Marker_GetPosition (Marker_FromName("mkr_Opening_Nis5", "basic_marker" ))
+
+	local smallsplosion = "data:Art/Events/ground_impact/Impact_Artillery_L_Dirt.events"
+	local bigsplosion = "data:Art/Events/Guard/Weapons/Baneblade_Cannon_hit_rock"
+	
+	
+	--[[ set up the webway gates]]
+	Player_GrantResearch(g_Player3, "eldar_shroud_ability_research")
+	EGroup_Shroud("eg_Webway_Gates", true)
+	EGroup_SetHealthInvulnerable("eg_Webway_Gates", true)
+	EGroup_SetPlayerOwner("eg_Webway5", g_Player4)
+	
+	--[[despawn the turrets in the intro area]]
+	EGroup_DeSpawn("eg_Chaos_Turrets")
+
+	--[[create chaos troops]]
+	Util_CreateSquadsAtMarkerEx(g_Player2, "sg_Actor_Chaos1", "chaos_marine_squad", "mkr_Actor_Chaos1", 1, 4)
+	SGroup_SetHealthInvulnerable("sg_Actor_Chaos1", true)
+	SGroup_AddGroup(SGroup_CreateIfNotFound("sg_All_Opening_Actors"), SGroup_CreateIfNotFound("sg_Actor_Chaos1"))
+	
+	Util_CreateSquadsAtMarkerEx(g_Player2, "sg_Actor_Chaos2", "chaos_marine_squad", "mkr_Actor_Chaos2", 1, 5)
+	SGroup_SetHealthInvulnerable("sg_Actor_Chaos2", true)
+	SGroup_AddGroup(SGroup_CreateIfNotFound("sg_All_Opening_Actors"), SGroup_CreateIfNotFound("sg_Actor_Chaos2"))
+	
+	Util_CreateSquadsAtMarkerEx(g_Player2, "sg_Actor_Chaos3", "chaos_squad_cultist", "mkr_Actor_Chaos3", 1, 7)
+	SGroup_SetHealthInvulnerable("sg_Actor_Chaos3", true)
+	SGroup_AddGroup(SGroup_CreateIfNotFound("sg_All_Opening_Actors"), SGroup_CreateIfNotFound("sg_Actor_Chaos3"))
+	
+	Util_CreateSquadsAtMarkerEx(g_Player2, "sg_Actor_Chaos4", "chaos_squad_cultist", "mkr_Actor_Chaos4", 1, 7)
+	SGroup_SetHealthInvulnerable("sg_Actor_Chaos4", true)
+	SGroup_AddGroup(SGroup_CreateIfNotFound("sg_All_Opening_Actors"), SGroup_CreateIfNotFound("sg_Actor_Chaos4"))
+	
+	Util_CreateSquadsAtMarkerEx(g_Player2, "sg_Actor_Chaos5", "chaos_marine_squad", "mkr_Actor_Chaos5", 1, 6)
+	SGroup_SetHealthInvulnerable("sg_Actor_Chaos5", true)
+	SGroup_AddGroup(SGroup_CreateIfNotFound("sg_All_Opening_Actors"), SGroup_CreateIfNotFound("sg_Actor_Chaos5"))
+	
+	Util_CreateSquadsAtMarkerEx(g_Player2, "sg_Actor_Chaos6", "chaos_squad_cultist", "mkr_Actor_Chaos6", 1, 7)
+	SGroup_SetHealthInvulnerable("sg_Actor_Chaos6", true)
+	SGroup_AddGroup(SGroup_CreateIfNotFound("sg_All_Opening_Actors"), SGroup_CreateIfNotFound("sg_Actor_Chaos6"))
+	
+	Util_CreateSquadsAtMarkerEx(g_Player2, "sg_Actor_Chaos7", "chaos_squad_cultist", "mkr_Actor_Chaos7", 1, 7)
+	SGroup_SetHealthInvulnerable("sg_Actor_Chaos7", true)
+	SGroup_AddGroup(SGroup_CreateIfNotFound("sg_All_Opening_Actors"), SGroup_CreateIfNotFound("sg_Actor_Chaos7"))
+	
+	Util_CreateSquadsAtMarkerEx(g_Player2, "sg_Actor_Chaos8", "chaos_squad_cultist", "mkr_Actor_Chaos8", 1, 7)
+	SGroup_AddGroup(SGroup_CreateIfNotFound("sg_All_Opening_Actors"), SGroup_CreateIfNotFound("sg_Actor_Chaos8"))
+	
+	Util_CreateSquadsAtMarkerEx(g_Player2, "sg_Actor_Chaos9", "chaos_squad_cultist", "mkr_Actor_Chaos9", 1, 7)
+	SGroup_SetHealthInvulnerable("sg_Actor_Chaos9", true)
+	SGroup_AddGroup(SGroup_CreateIfNotFound("sg_All_Opening_Actors"), SGroup_CreateIfNotFound("sg_Actor_Chaos9"))
+	
+	Util_CreateSquadsAtMarkerEx(g_Player2, "sg_Actor_Chaos10", "chaos_squad_cultist", "mkr_Actor_Chaos10", 1, 7)
+	SGroup_SetHealthInvulnerable("sg_Actor_Chaos10", true)
+	SGroup_AddGroup(SGroup_CreateIfNotFound("sg_All_Opening_Actors"), SGroup_CreateIfNotFound("sg_Actor_Chaos10"))
+	
+	--[[ go into letterbox mode ]]
+	W40k_Letterbox( true, 0 )	
+	
+	--[[ reveals all of the map ]]
+	FOW_RevealAll()
+
+	CTRL.Event_Delay( 4 )
+
+		Fade_Start( 0, false )
+	CTRL.WAIT()
+	
+	Fade_Start( 2.0, true )	
+
+	CTRL.CPath_Start( "canim_A_A", "start", "end" )
+		
+		CTRL.SUB()
+			
+			Cmd_MoveToMarker("sg_Actor_Chaos3","mkr_Actor_Chaos_Dest1")
+			
+			CTRL.Event_Delay( 3 )
+			CTRL.WAIT()
+			
+			Cmd_MoveToMarker("sg_Actor_Chaos4","mkr_Actor_Chaos_Dest3")
+			Cmd_MoveToMarker("sg_Actor_Chaos5","mkr_Actor_Chaos_Dest2")
+			
+			CTRL.Event_Delay( 13 )
+			CTRL.WAIT()
+			
+			Cmd_MoveToMarker("sg_Actor_Chaos8","mkr_Actor_Chaos_Dest4")
+			Cmd_MoveToMarker("sg_Actor_Chaos6","mkr_Actor_Chaos_Dest5")
+			
+			g_sg_strike1ID = Util_CreateSquadsAtMarker(g_Player4, "sg_strike1", "npc_valkyrie", "mkr_Actor_Chaos9", 1)
+			SGroup_AddGroup(SGroup_CreateIfNotFound("sg_All_Opening_Actors"), SGroup_CreateIfNotFound("sg_strike1"))
+			SGroup_FaceMarker("sg_strike1", "mkr_Boom5")
+			Anim_PlaySGroupAnim(g_sg_strike1ID, "flyby_left")
+			
+			CTRL.Event_Delay( 2)
+			CTRL.WAIT()
+			
+			
+			World_FXEvent (bigsplosion, pos2) 
+			Cmd_EntityCastAbilityMarker("eg_Thrower", "sp_dxp_abilities_throw_large", "mkr_Actor_Chaos7")
+			Playlist_Manager( PC_Music, t_music_first_explosion, true, false , {1, 2})
+			
+		CTRL.END()
+		
+	CTRL.WAIT()
+
+	
+	CTRL.Event_Delay( 2 )
+		
+		CTRL.SUB()
+			
+			
+			g_sg_strike2ID = Util_CreateSquadsAtMarker(g_Player4, "sg_strike2", "npc_valkyrie", "mkr_Actor_Chaos6", 1)
+			SGroup_AddGroup(SGroup_CreateIfNotFound("sg_All_Opening_Actors"), SGroup_CreateIfNotFound("sg_strike2"))
+			Anim_PlaySGroupAnim(g_sg_strike2ID, "flyby_center")
+			SGroup_FaceMarker("sg_strike2", "mkr_Boom5")
+			
+			CTRL.Event_Delay( 2 )
+			CTRL.WAIT()
+			SGroup_SetHealthInvulnerable("sg_Actor_Chaos7", false)
+			SGroup_SelfDestroy("sg_Actor_Chaos7", false)
+			
+			World_FXEvent (smallsplosion, pos3)
+			Cmd_EntityCastAbilityPos("eg_Thrower", "sp_dxp_abilities_throw_med", pos3)
+						
+			
+			CTRL.Event_Delay( 1 )
+			CTRL.WAIT()
+			
+			SGroup_SetHealthInvulnerable("sg_Actor_Chaos9", false)
+			SGroup_SelfDestroy("sg_Actor_Chaos9", false)
+			
+			g_sg_strike3ID = Util_CreateSquadsAtMarker(g_Player4, "sg_strike3", "npc_valkyrie", "mkr_Boom7", 1)
+			SGroup_AddGroup(SGroup_CreateIfNotFound("sg_All_Opening_Actors"), SGroup_CreateIfNotFound("sg_strike3"))
+			SGroup_FaceMarker("sg_strike3", "mkr_Actor_Chaos7")
+			Anim_PlaySGroupAnim(g_sg_strike3ID, "flyby_right")
+			
+			World_FXEvent (bigsplosion, pos2)
+
+			Cmd_EntityCastAbilityPos("eg_Thrower", "sp_dxp_abilities_throw_med", pos2)
+			
+		
+			CTRL.Event_Delay( 2 )
+			CTRL.WAIT()
+			
+			World_FXEvent (smallsplosion, pos3)
+			Cmd_EntityCastAbilityMarker("eg_Thrower", "sp_dxp_abilities_throw_med", "mkr_Actor_Chaos9")
+			
+			CTRL.Event_Delay( 1 )
+			CTRL.WAIT()
+			
+			SGroup_SetHealthInvulnerable("sg_Actor_Chaos10", false)
+			SGroup_SelfDestroy("sg_Actor_Chaos10", false)
+			
+		CTRL.END()
+		
+	CTRL.Actor_PlaySpeech( ACT.Commissar, 802000 )
+		
+		CTRL.SUB()
+		
+			g_sg_strike4ID = Util_CreateSquadsAtMarker(g_Player4, "sg_strike4", "npc_valkyrie", "mkr_Horror1_Destination", 1)
+			SGroup_FaceMarker("sg_strike4", "mkr_Opening_Nis4")
+			SGroup_AddGroup(SGroup_CreateIfNotFound("sg_All_Opening_Actors"), SGroup_CreateIfNotFound("sg_strike4"))
+			
+			
+			Anim_PlaySGroupAnim(g_sg_strike4ID, "flyby_right")
+			
+			CTRL.Event_Delay(2)
+			CTRL.WAIT()
+			
+			
+			World_FXEvent (bigsplosion, pos5)
+
+			Cmd_EntityCastAbilityPos("eg_Thrower", "sp_dxp_abilities_throw_small", pos5)
+			SGroup_SetAvgHealth("sg_Actor_Chaos8", 0.1)
+			
+		CTRL.END()
+			
+	CTRL.WAIT()
+
+	CTRL.CPath_CutToPath( "canim_A_B", "Start", "End" )
+		
+		CTRL.SUB()
+						
+			CTRL.Actor_PlaySpeech( ACT.Sturnn, 802001 )
+			CTRL.WAIT()
+			
+			Sound_PlayStinger("character_sturnn_perc")
+			
+			g_sg_strike5ID = Util_CreateSquadsAtMarker(g_Player4, "sg_strike5", "npc_valkyrie", "mkr_Boom6", 1)
+			SGroup_AddGroup(SGroup_CreateIfNotFound("sg_All_Opening_Actors"), SGroup_CreateIfNotFound("sg_strike5"))
+			SGroup_FaceMarker("sg_strike5", "mkr_Actor_Chaos_Dest4")
+			Anim_PlaySGroupAnim(g_sg_strike5ID, "flyby_left")
+			
+			CTRL.Event_Delay(1)
+			CTRL.WAIT()
+			
+			World_FXEvent (bigsplosion, pos6)
+
+			Cmd_EntityCastAbilityMarker("eg_Thrower", "sp_dxp_abilities_throw_small", "mkr_Actor_Chaos_Dest5")
+			
+			CTRL.Event_Delay(1)
+			CTRL.WAIT()
+			
+			SGroup_SelfDestroy("sg_Actor_Chaos6", false)
+				
+			CTRL.Actor_PlaySpeech( ACT.Commissar, 802002 )
+			
+				g_sg_strike7ID = Util_CreateSquadsAtMarker(g_Player4, "sg_strike7", "npc_valkyrie", "mkr_Boom6", 1)
+				SGroup_AddGroup(SGroup_CreateIfNotFound("sg_All_Opening_Actors"), SGroup_CreateIfNotFound("sg_strike7"))
+				SGroup_FaceMarker("sg_strike7", "mkr_Actor_Chaos_Dest4")
+				Anim_PlaySGroupAnim(g_sg_strike7ID, "flyby_right")
+				
+		
+				World_FXEvent (bigsplosion, pos7)
+
+				Cmd_EntityCastAbilityPos("eg_Thrower", "sp_dxp_abilities_throw_small", pos7)
+			
+			
+			CTRL.WAIT()
+			
+			
+			Rule_AddOneShot(Rule_Player_Army_Kickoff, 0)
+			
+		CTRL.END()
+		
+	CTRL.WAIT()
+	
+	CTRL.Actor_PlaySpeech( ACT.Sturnn, 802003 )
+	CTRL.CPath_CutToPath( "canim_A_C", "Start", "End" )
+				
+			Util_CreateSquadsAtMarker(g_Player1, "sg_Actor_Valkyrie", "npc_Valkyrie", "mkr_Landing1", 1)
+			SGroup_AddGroup(SGroup_CreateIfNotFound("sg_All_Opening_Actors"), SGroup_CreateIfNotFound("sg_Actor_Valkyrie"))
+			SGroup_FaceMarker("sg_Actor_Valkyrie", "mkr_Boom5")
+			
+			Util_CreateSquadsAtMarker(g_Player1, "sg_Actor_Valkyrie2", "npc_Valkyrie", "mkr_Landing2", 1)
+			SGroup_AddGroup(SGroup_CreateIfNotFound("sg_All_Opening_Actors"), SGroup_CreateIfNotFound("sg_Actor_Valkyrie2"))
+			SGroup_FaceMarker("sg_Actor_Valkyrie2", "mkr_Boom7")
+			
+			Util_CreateSquadsAtMarker(g_Player1, "sg_Actor_Valkyrie3", "npc_Valkyrie", "mkr_Landing3", 1)
+			SGroup_AddGroup(SGroup_CreateIfNotFound("sg_All_Opening_Actors"), SGroup_CreateIfNotFound("sg_Actor_Valkyrie3"))
+			SGroup_FaceMarker("sg_Actor_Valkyrie2", "mkr_Boom5")
+			
+			Util_CreateSquadsAtMarkerEx(g_Player1, "sg_Actor_Chaos11", "guard_squad_guardsmen", "mkr_Actor_Chaos11", 1, 7)
+			SGroup_AddGroup(SGroup_CreateIfNotFound("sg_All_Opening_Actors"), SGroup_CreateIfNotFound("sg_Actor_Chaos11"))
+			
+			Util_CreateSquadsAtMarkerEx(g_Player1, "sg_Sturnn", "guard_squad_command_squad", "mkr_Actor_Sturnn", 1, 7)
+			SGroup_FaceMarker("sg_Sturnn", "mkr_Boom5")
+			Cmd_SetStance("sg_Sturnn", STANCE_CeaseFire)
+			
+			--[[set actor table]]
+			Actor_SetFromSGroup(ACT.Sturnn, "sg_Sturnn")
+			
+			Util_CreateSquadsAtMarkerEx(g_Player1, "sg_Commissar", "guard_squad_commissar", "mkr_Actor_Commissar", 1, 7)
+			SGroup_FaceMarker("sg_Commissar", "mkr_Boom5")
+			Cmd_SetStance("sg_Commissar", STANCE_CeaseFire)
+			
+			--[[set actor table]]
+			Actor_SetFromSGroup(ACT.Commissar, "sg_Commissar")
+			
+			SGroup_SetHealthInvulnerable("sg_Actor_Chaos11", true)
+			
+			
+			Anim_PlaySGroupAnim(SGroup_FromName("sg_Actor_Valkyrie"), "sp_land")
+			Anim_PlaySGroupAnim(SGroup_FromName("sg_Actor_Valkyrie2"), "sp_default")
+			Anim_PlaySGroupAnim(SGroup_FromName("sg_Actor_Valkyrie3"), "sp_default")
+				
+				
+			Cmd_AttackMoveMarker("sg_Actor_Chaos11","mkr_Actor_Chaos_Dest6")
+				
+	CTRL.WAIT()			
+	
+	
+	
+	CTRL.Actor_PlaySpeech( ACT.Sturnn, 802004 )
+		
+		Playlist_Manager( PC_Music, t_music_opening_middle, true, false , {1, 2})
+	
+		CTRL.SUB()		
+		
+									
+			CPath_CutToPath( "canim_A_D", "start", "end")
+			
+			CTRL.Event_Delay(7)
+			CTRL.WAIT()
+						
+			
+			Anim_PlaySGroupAnim(SGroup_FromName("sg_Actor_Valkyrie2"), "sp_take_off")	
+			
+						
+			CTRL.Event_Delay( 2 )	
+			CTRL.WAIT()	
+			
+			Anim_PlaySGroupAnim(SGroup_FromName("sg_Actor_Valkyrie3"), "sp_take_off")	
+					
+			
+		CTRL.END()
+		
+	CTRL.WAIT()
+		
+	CTRL.Actor_PlaySpeech( ACT.Sturnn, 802005 )
+	CTRL.WAIT()
+
+	
+	CTRL.CPath_CutToPath( "canim_A_F", "start", "start")
+		
+		--[[clearing the actor tables]]
+		Actor_Clear(ACT.Sturnn)
+		Actor_Clear(ACT.Commissar)
+		
+	CTRL.WAIT()
+
+	CPath_Blendout( 2 )
+	CTRL.WAIT()
+
+	
+	--[[ Turn the Letterboxing off ]]
+	CTRL.W40k_Letterbox( false, 2 )
+		
+		--[[Respawn/Despawn]]	
+		EGroup_ReSpawn("eg_Chaos_Turrets")
+		
+		Cmd_SetStance("sg_Sturnn", STANCE_Hold)
+		Cmd_SetStance("sg_Commissar", STANCE_Hold)
+		SGroup_SetHealthInvulnerable("sg_All_Opening_Actors", false)
+		SGroup_DeSpawn("sg_All_Opening_Actors")
+		
+		--[[destroying squads]]
+		SGroup_DestroyAllSquads("sg_All_Opening_Actors")
+		SGroup_Destroy(SGroup_FromName("sg_All_Opening_Actors"))
+		
+		
+		--[[adding rules]]
+		Rule_Add(Rule_Sturnn_Track)
+		
+	CTRL.WAIT()	
+	
+	
+	--[[ FOW ]]
+	-- The FOW must be reset to hide the world from the player 
+	FOW_Reset()
+	
+	--[[ Turn the Event Cues back on ]]
+	EventCue_Enable(true)
+	Util_NIS_ToggleModifierEvents(g_Player1, true)
+	Util_NIS_ToggleModifierEvents(g_Player2, true)
+	Util_NIS_ToggleModifierEvents(g_Player4, true)
+	
+	
+end
+		
+
+-------------------------------------------------
+--[[ CLOSING NIS ]]
+-------------------------------------------------
+
+EVENTS.NIS_Closing = function()
+	
+	--[[ Fade to Black ]]
+	Fade_Start( 3, false )
+
+	
+	--[[Once Black go to Letterbox ]]
+	CTRL.W40k_Letterbox( true, 2 )
+	CTRL.WAIT()
+	
+	local ModID = Modifier_Create(MAT_EntityType, "speed_maximum_modifier", MUT_Multiplication, false, 0.56 , "guard_vehicles_hellhound")
+	Modifier_ApplyToPlayer( ModID, g_Player1 )
+	
+	SGroup_AddGroup(SGroup_CreateIfNotFound("sg_AllSquads"), Player_GetSquads(g_Player1))
+	SGroup_AddGroup(SGroup_CreateIfNotFound("sg_AllSquads"), Player_GetSquads(g_Player2))
+	SGroup_AddGroup(SGroup_CreateIfNotFound("sg_AllSquads"), Player_GetSquads(g_Player3))
+	SGroup_AddGroup(SGroup_CreateIfNotFound("sg_AllSquads"), Player_GetSquads(g_Player6))
+	
+	SGroup_DeSpawn("sg_AllSquads")
+	EGroup_DeSpawn("eg_Chaos_Turrets")
+	EGroup_DeSpawn("eg_Chaos_Temple_Left")
+	EGroup_DeSpawn("eg_Chaos_Temple_Right")
+	
+	EGroup_SetAvgHealth("eg_Blood_Gate", 0)
+	Util_CreateSquadsAtMarkerEx(g_Player1, "sg_Actor_Guardsmen", "guard_squad_guardsmen", "mkr_Action_Guardsmen", 1, 6)
+	SGroup_SetHealthInvulnerable("sg_Actor_Guardsmen", true)
+	Util_CreateSquadsAtMarkerEx(g_Player1, "sg_Actor_Guardsmen2", "guard_squad_guardsmen", "mkr_Action_Guardsmen2", 1, 4)
+	SGroup_SetHealthInvulnerable("sg_Actor_Guardsmen", true)
+	
+	Util_CreateSquadsAtMarkerEx(g_Player2, "sg_Actor_Cultists", "chaos_squad_cultist", "mkr_Action_Cultists", 1, 5)
+	Cmd_SetMeleeStance("sg_Actor_Cultists", MSTANCE_Ranged)
+	SGroup_SetHealthInvulnerable("sg_Actor_Cultists", true)
+	
+	--[[spawning bodies]]
+	EGroup_ReSpawn("eg_Carnage")
+	
+	Util_CreateSquadsAtMarker(g_Player4, "sg_Actor_Commissar", "guard_squad_commissar", "mkr_NiS_Commissar", 1)
+	Util_CreateSquadsAtMarker(g_Player4, "sg_Actor_Sturnn", "guard_squad_command_squad", "mkr_NiS_Sturnn", 1)
+	SGroup_FaceEachOther("sg_Actor_Commissar", "sg_Actor_Sturnn")
+	Util_CreateSquadsAtMarker(g_Player1, "sg_Actor_Hellhound", "guard_squad_hellhound", "mkr_Actor_Hellhound", 1)
+	Cmd_SetStance("sg_Actor_Hellhound", STANCE_CeaseFire)
+	FOW_RevealAll()
+
+	CTRL.Event_Delay(2)
+	CTRL.WAIT()
+
+	CPath_Start("canim_C", "start", "end")
+	
+		Actor_SetFromSGroup(ACT.Commissar, "sg_Actor_Commissar")
+		Actor_SetFromSGroup(ACT.Sturnn, "sg_Actor_Sturnn")
+		
+		Playlist_Manager( PC_Music, t_music_end_nis, true, false , {1, 5})
+	
+		Fade_Start( 3.0, true )
+		SGroup_SetHealthInvulnerable("sg_Actor_Cultists", false)
+	
+		CTRL.Actor_PlaySpeech( ACT.Commissar, 804000 )	
+		CTRL.WAIT()
+	
+			
+			SGroup_SetAvgHealth("sg_Actor_Cultists", 0)
+			Cmd_MoveToMarker("sg_Actor_Guardsmen", "mkr_Actor_Stop")
+			Cmd_MoveToMarker("sg_Actor_Guardsmen2", "mkr_Actor_Stop")
+			Cmd_MoveToMarker("sg_Actor_Hellhound", "mkr_Hellhound_Stop")
+			
+		
+		CTRL.Actor_PlaySpeech( ACT.Sturnn, 804001 )	
+		CTRL.WAIT()
+		
+			
+			SGroup_DeSpawn("sg_Actor_Guardsmen")
+			SGroup_DeSpawn("sg_Actor_Guardsmen2")
+		
+	
+		CTRL.Actor_PlaySpeech( ACT.Sturnn, 804002 )	
+		CTRL.WAIT()
+						
+			
+		CTRL.Actor_PlaySpeech( ACT.Commissar, 804003 )
+
+			CTRL.SUB()
+
+				CTRL.Event_Delay(3)
+				CTRL.WAIT()
+				
+				Util_CreateSquadsAtMarker(g_Player1, "sg_Actor_Valkyrie1", "npc_Valkyrie", "mkr_End_Landing1", 1)
+				SGroup_FaceMarker("sg_Actor_Valkyrie1", "mkr_Chaos_Secondary_Defenders2")
+				SGroup_AddGroup(SGroup_CreateIfNotFound("sg_All_Opening_Actors"), SGroup_CreateIfNotFound("sg_Actor_Valkyrie1"))
+				Anim_PlaySGroupAnim(SGroup_FromName("sg_Actor_Valkyrie1"), "sp_land")
+	
+				CTRL.Event_Delay(5)
+				CTRL.WAIT()
+			
+				Util_CreateSquadsAtMarker(g_Player1, "sg_Actor_Guardsmen3", "guard_squad_guardsmen", "mkr_Trooper_Exit1", 1)
+			
+				CTRL.Event_Delay(2)
+				CTRL.WAIT()
+				
+				Cmd_MoveToMarker("sg_Actor_Guardsmen3", "mkr_End_Landing2")
+		
+			CTRL.END()
+			
+		CTRL.WAIT()
+	
+		CTRL.Actor_PlaySpeech( ACT.Sturnn, 804004 )	
+			CTRL.SUB()
+			
+					SGroup_FaceMarker("sg_Actor_Sturnn", "mkr_End_Landing3")
+			
+					Util_CreateSquadsAtMarker(g_Player1, "sg_Actor_Valkyrie3", "npc_Valkyrie", "mkr_End_Landing3", 1)
+					SGroup_FaceMarker("sg_Actor_Valkyrie3", "mkr_End_Objective_Reveal")
+					SGroup_AddGroup(SGroup_CreateIfNotFound("sg_All_Opening_Actors"), SGroup_CreateIfNotFound("sg_Actor_Valkyrie3"))
+					Anim_PlaySGroupAnim(SGroup_FromName("sg_Actor_Valkyrie3"), "sp_land")
+					
+					
+					CTRL.Event_Delay(5)
+					CTRL.WAIT()
+				
+					Util_CreateSquadsAtMarker(g_Player1, "sg_Actor_Guardsmen4", "guard_squad_guardsmen", "mkr_Trooper_Exit2", 1)
+				
+					CTRL.Event_Delay(2)
+					CTRL.WAIT()
+					
+					Cmd_MoveToMarker("sg_Actor_Guardsmen4", "mkr_Destination10")
+
+			CTRL.END()
+		CTRL.WAIT()
+		
+		
+		Actor_Clear(ACT.Sturnn)
+		Actor_Clear(ACT.Commissar)
+		
+		Cmd_MoveToMarker("sg_Actor_Sturnn", "mkr_End_Landing3")
+		
+		CTRL.Event_Delay( 1 )
+		CTRL.WAIT()
+		
+		Cmd_MoveToMarker("sg_Actor_Commissar", "mkr_End_Landing3")
+		Fade_Start( 3, false )
+		
+		CTRL.Event_Delay( 4 )
+		CTRL.WAIT()	
+		
+		CTRL.Actor_PlaySpeech( ACT.Varnus, 804005 )	
+		CTRL.WAIT()
+		
+		CTRL.Actor_PlaySpeech( ACT.Varnus, 804006 )	
+		CTRL.WAIT()
+	
+
+	CTRL.WAIT()
+	
+	CTRL.Event_Delay( 3 )
+	CTRL.WAIT()	
+	
+	World_SetTeamWin(g_Player1,"")
+	
+	CTRL.Event_Delay( 2 )
+		W40k_ImageFade("Mission_Success_Order", 1, 5, 1 )
+		Util_MissionTitle("$43201")         
+	CTRL.WAIT()
+	
+	Rule_Check_AddOneShot(Rule_GameOver, 5)
+	
+end
+
+-------------------------------------------------
+--[[ Loss NIS ]]
+-------------------------------------------------
+
+EVENTS.NIS_Loss = function()
+	
+	--[[ Fade to Black ]]
+	Fade_Start( 5.0, false )
+	CTRL.Event_Delay( 3 )
+	CTRL.WAIT()
+
+	--[[Once Black go to Letterbox ]]
+	W40k_Letterbox( true, 2 )
+		
+
+		Rule_RemoveAll()
+		Fade_Start(4, false)
+		World_SetTeamWin( g_enemy, "" )
+		Rule_AddIntervalEx( Rule_GameOver,5,1 )
+		
+	
+end
+-----------------------------------------------------------------
+-----------------------------------------------------------------
+-----------------------------------------------------------------

@@ -1,0 +1,13 @@
+[global]
+UIName = Kronus Co-op Campaign (Dawn of War)
+Description = Standalone co-op campaign for Dawn of War Definitive Edition - original Dawn of War
+DllName = KronusCoopMod
+ModFolder = KronusCoopLin
+ModVersion = 0.1
+Playable = 1
+RuntimeMode = 0
+DataFolder.1 = %LOCALE%\Data
+DataFolder.2 = Data
+ArchiveFile.1 = %LOCALE%\DoWDELocale
+ArchiveFile.2 = DoWDE
+RequiredMod.1 = W40k

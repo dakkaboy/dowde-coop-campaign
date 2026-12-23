@@ -1,0 +1,88 @@
+Screen = {
+	version = 4,
+	Widgets = {
+		type = "Group",
+		name = "grp_ControlBadgeHost",
+		position = {
+			0,
+			0,
+		},
+		size = {
+			1,
+			1,
+		},
+		HitArea = {
+			{
+				type = "Rectangle",
+				size = {
+					1,
+					1,
+				},
+				position = {
+					0,
+					0,
+				},
+			},
+		},
+		Children = {
+			{
+				type = "TextLabel",
+				text = "HOST CONTROLS",
+				HitArea = {
+					{
+						type = "Rectangle",
+						size = {
+							1,
+							1,
+						},
+						position = {
+							0,
+							0,
+						},
+					},
+				},
+				style = {
+					"UIStyles",
+					"Popup_Info_Text_Entry",
+				},
+				position = {
+					0.455,
+					0.795,
+				},
+				name = "lblControlBadgeHost",
+				Presentation = {
+					Art = {
+						{
+							type = "Text",
+							textColourBottom = {
+								80,
+								170,
+								255,
+								255,
+							},
+							horzAlign = "Left",
+							ID = 259567,
+							textColourTop = {
+								130,
+								205,
+								255,
+								255,
+							},
+							fontname = "quorum medium bold16",
+							states = {
+								"Normal",
+								"Active",
+								"Hover",
+								"Disabled",
+							},
+						},
+					},
+				},
+				size = {
+					0.24,
+					0.04,
+				},
+			},
+		},
+	},
+}

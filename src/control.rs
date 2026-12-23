@@ -44,6 +44,9 @@ const DXP3_CAN_SQUAD: usize = 0x1972d0;
 const DXP3_WORLD_GLOBAL: usize = 0x478e20;
 const DXP3_PLAYER_TEAM: usize = 0x18e1a0;
 
+const LINEAR_W40K_WORLD_GLOBAL: usize = 0x3247b0;
+const LINEAR_WXP_WORLD_GLOBAL: usize = 0x339290;
+
 const W40K_GET_APP: usize = 0xbd7820;
 const W40K_GET_GAME: usize = 0xbd6c80;
 const W40K_GET_SELECTION: usize = 0xcc2b30;
@@ -205,15 +208,19 @@ pub fn ensure_init() {
         SIM.store(sim, Ordering::SeqCst);
         DXP2.store(d2, Ordering::SeqCst);
         DXP3.store(d3, Ordering::SeqCst);
-        let dxp3 = crate::target_module_name() == b"DXP3Mod" && d3 != 0;
+        let linear = crate::metamap::is_linear_campaign();
+        let dxp3 = !linear && crate::target_module_name() == b"DXP3Mod" && d3 != 0;
         IS_DXP3.store(dxp3, Ordering::SeqCst);
-        let gp = if dxp3 { d3 } else if d2 != 0 { d2 } else { d3 };
+        let mut gp = if dxp3 { d3 } else if d2 != 0 { d2 } else { d3 };
+        if linear {
+            gp = GetModuleHandleA(if crate::target_module_name() == b"WXPMod" { b"WXPMod.dll\0".as_ptr() } else { b"W40kMod.dll\0".as_ptr() }) as usize;
+        }
         GAMEPLAY.store(gp, Ordering::SeqCst);
         let v = install_validate_hook(sim);
         let mut owner = false;
         let mut ce = false;
         let mut cs = false;
-        if gp != 0 {
+        if gp != 0 && !linear {
             if dxp3 {
                 owner = write_abs_jmp(gp + DXP3_REQUIRES_OWNER, requires_dxp3_hook as usize);
                 ce = write_abs_jmp(gp + DXP3_CAN_ENTITY, can_entity_hook as usize);
@@ -392,8 +399,8 @@ fn players_from(world: usize) -> Option<Players> {
             if p == 0 || !readable(p, 0x20) {
                 continue;
             }
-            let team = player_team(p);
-            if team == 0 {
+            let ok_team = if crate::metamap::is_linear_campaign() { !player_is_ai(p) } else { player_team(p) == 0 };
+            if ok_team {
                 team0.push(p);
             }
         }
@@ -486,7 +493,14 @@ unsafe fn world_global() -> usize {
     if base == 0 {
         return 0;
     }
-    let off = if IS_DXP3.load(Ordering::SeqCst) { DXP3_WORLD_GLOBAL } else { DXP2_WORLD_GLOBAL };
+    let linear = crate::metamap::is_linear_campaign();
+    let off = if linear {
+        if crate::target_module_name() == b"WXPMod" { LINEAR_WXP_WORLD_GLOBAL } else { LINEAR_W40K_WORLD_GLOBAL }
+    } else if IS_DXP3.load(Ordering::SeqCst) {
+        DXP3_WORLD_GLOBAL
+    } else {
+        DXP2_WORLD_GLOBAL
+    };
     let p = read_u64(base + off);
     if readable(p, 0x60) {
         p
@@ -663,6 +677,15 @@ extern "C" fn validate_hook(cmd: usize, world: usize) -> bool {
     }
     let f: extern "C" fn(usize, usize) -> bool = unsafe { std::mem::transmute(orig) };
     if decision == 1 {
+        if crate::metamap::is_linear_campaign() {
+            unsafe {
+                if readable(cmd, 0x18) && readable(world, 0x60) {
+                    if let Some(p) = players_from(world) {
+                        *((cmd + 0x10) as *mut usize) = p.host;
+                    }
+                }
+            }
+        }
         SKIP_OWNER.with(|c| c.set(true));
         let r = f(cmd, world);
         SKIP_OWNER.with(|c| c.set(false));

@@ -3,6 +3,7 @@
 use std::ffi::c_void;
 use std::ptr;
 use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
+use std::sync::Mutex;
 
 type HModule = *mut c_void;
 
@@ -92,6 +93,7 @@ struct State {
 
 static INIT_STATE: AtomicU32 = AtomicU32::new(0);
 static PENDING: AtomicU32 = AtomicU32::new(0);
+static PENDING_SCREEN: Mutex<Option<String>> = Mutex::new(None);
 static BADGE_HOST: AtomicUsize = AtomicUsize::new(0);
 static BADGE_GUEST: AtomicUsize = AtomicUsize::new(0);
 static mut STATE: *mut State = ptr::null_mut();
@@ -389,6 +391,28 @@ unsafe fn update_badges(st: &State, mgr: *mut c_void, bits: u32) {
     }
 }
 
+pub fn request_open(name: &str) {
+    if let Ok(mut g) = PENDING_SCREEN.lock() {
+        *g = Some(name.to_string());
+    }
+}
+
+unsafe fn open_named(st: &State, mgr: *mut c_void, name: &str) {
+    let cname = format!("{}\0", name);
+    let scr = (st.api.load_screen)(mgr, cname.as_ptr() as *const u8);
+    log_line(&format!("open_named {} -> {:p}", name, scr));
+    if scr.is_null() {
+        return;
+    }
+    let active = (st.api.is_active)(mgr, scr);
+    if active == 0 {
+        (st.api.activate)(mgr, scr, 0);
+        (st.api.flush)(mgr);
+    }
+    let root = (st.api.get_root)(scr);
+    log_line(&format!("open_named root {:p} active={}", root, active));
+}
+
 extern "C" fn hook_body(_sm: *mut c_void, _dt: f32) {
     unsafe {
         let stp = STATE;
@@ -418,6 +442,10 @@ extern "C" fn hook_body(_sm: *mut c_void, _dt: f32) {
         }
         if pend & BIT_JOIN != 0 {
             submit(st, "join");
+        }
+        let screen = PENDING_SCREEN.lock().ok().and_then(|mut g| g.take());
+        if let Some(name) = screen {
+            open_named(st, mgr, &name);
         }
         crate::control::control_tick();
         crate::overlay::try_patch();

@@ -70,6 +70,12 @@ pub(crate) fn target_module_name() -> &'static [u8] {
         if t == "ss" || t == "dxp3" || t == "dxp3mod" || t == "soulstorm" {
             return b"DXP3Mod";
         }
+        if t == "dow" || t == "w40k" || t == "w40kmod" || t == "tartarus" || t == "original" {
+            return b"W40kMod";
+        }
+        if t == "wa" || t == "wxp" || t == "wxpmod" || t == "winter_assault" {
+            return b"WXPMod";
+        }
     }
     b"DXP3Mod"
 }
@@ -110,6 +116,16 @@ fn register_orig_libs() {
         (
             b"DXP2Mod.dll\0",
             &[0x10a0, 0x10f0, 0x7cb0, 0x7d00, 0x7d50, 0x7da0, 0x7df0, 0x7e40, 0x7e90, 0x7ee0, 0x7f70, 0x7fc0, 0x8040, 0x8090, 0x80e0],
+        )
+    } else if name == b"W40kMod" {
+        (
+            b"W40kMod.dll\0",
+            &[0x10a0, 0x10f0, 0x12f0, 0x1340, 0x1390, 0x13e0, 0x1430, 0x1480, 0x14d0, 0x1560, 0x15b0, 0x1630, 0x1680, 0x16d0],
+        )
+    } else if name == b"WXPMod" {
+        (
+            b"WXPMod.dll\0",
+            &[0x10a0, 0x10f0, 0x12f0, 0x1340, 0x1390, 0x13e0, 0x1430, 0x1480, 0x14d0, 0x1560, 0x15b0, 0x1630, 0x1680, 0x16d0],
         )
     } else {
         return;

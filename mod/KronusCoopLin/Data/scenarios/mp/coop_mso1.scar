@@ -1,0 +1,3823 @@
+Coop_MissionMode = true
+Coop_DefenderRace = "chaos_marine_race"
+Coop_DefaultPlayerRace = "guard_race"
+Coop_UseWinWatch = false
+Coop_DisableAnnihilate = true
+Coop_PlayerMap = { [0] = "L", [1] = 1, [2] = 2, [3] = 3, [4] = 4, [5] = 1 }
+Coop_TeamMap = { [0] = 0, [1] = 1, [2] = 0, [3] = "N", [4] = 0, [5] = 1 }
+
+import("CoopBase.scar")
+-------------------------------------------------
+--[[ IMPORTS ]]
+-------------------------------------------------
+import("ScarUtil.scar")
+import("WXPScarUtil.scar")
+
+-------------------------------------------------
+--[[ GAME SETUP ]]
+-------------------------------------------------
+
+--[[ the OnGameSetup() function is mandatory! ]]
+function Coop_Orig_OnGameSetup()
+
+	g_Player1 = Setup_Player(0, "$690080", "guard_race", 1)
+	Player_DoNotPrecache(g_Player1, _t_MSO1_Player1)	
+	
+	g_Player2 = Setup_Player(1, "$690088", "chaos_marine_race", 2)
+	Misc_PlayerTeamColor(g_Player2,"default_6")
+	Player_DoNotPrecache(g_Player2, _t_MSO1_Player2)	
+	
+	g_Player3 = Setup_Player(2, "$690083", "eldar_race", 1)
+	Misc_PlayerTeamColor(g_Player3,"default_5")
+	Player_DoNotPrecache(g_Player3, _t_MSO1_Player3)
+			
+	g_Player4 = Setup_Player(3, "$690080", "guard_race", TEAM_NEUTRAL) 
+	Player_DoNotPrecache(g_Player4, _t_MSO1_Player4)
+	
+	g_Player5 = Setup_Player(4, "$690080", "guard_race", 1) 
+	Player_DoNotPrecache(g_Player5, _t_MSO1_Player5)
+
+	g_Player6 = Setup_Player(5, "$690088", "chaos_marine_race", 2)
+	Misc_PlayerTeamColor(g_Player6,"default_6")
+	Player_DoNotPrecache(g_Player6, _t_MSO1_Player6)	
+
+--[[ DEFINE VARIABLES AND TABLES - define any preset values here for later use]]
+	g_firstrun = true
+	g_Timer = 0
+	g_Timer_Drop = 0
+	g_Chaos_Army_iter = 1
+	g_Patrol_iter = 1
+	g_Chaos_Cultist_Army_Left_iter = 1
+	g_Chaos_Cultist_Army_Right_iter = 1
+	g_Chaos_Cultist_Army_Back_Right_iter = 1
+	g_Chaos_Cultist_Army_Back_Center_iter = 1
+	g_Chaos_Cultist_Army_Back_Left_iter = 1
+	g_Reinforcement = 1
+	g_Eldar_Expeditionary_Army_iter = 1	
+	g_add_button	= false
+	g_add_button_eldar = false
+	g_button_imperial_pressed = false
+	g_Eldar_Button_Pressed = false
+	g_Foothold_Left = false
+	g_Foothold_Right = false
+	g_Foothold = 0
+	g_Chaos_Nis_Base = 1
+	g_Fortress_Control = 0
+	g_Eldar_Enchantment_Removal = 0
+	g_Eldar_Reinforcements_Running = false
+	g_Raptor = 2
+	g_Raptor_High = 3
+	g_Raptor_Low = 1
+	g_Blood_Health = 0.75
+	g_Blood_Defender_Right = 1
+	g_Blood_Defender_Left = 1
+	g_Blood_Defender_Left = 1
+	g_Imperial_Secondary = 0
+	g_Beacon = 0
+	g_Gate_Song = false
+	g_barrack_checker = false
+	
+
+	g_Create_Imperial_Base = 1
+	g_building = 1
+	g_Farseer = 1
+
+
+--[[Imperial objective variables]]
+
+	g_Breach_Outer_Gates = false
+	g_Breach_Inner_Gates = false
+	g_Breach_Inner_Sanctum = false
+	g_Breach_Blood_Gates = false
+	g_Artillery = false
+
+--[[Eldar objective variables]]
+
+	g_Shut_Defenses = false
+	g_Kill_Sorcerer = false
+
+--[[ define the "enemy" who will win if the player 'loses' ]]
+	g_enemy = g_Player2
+
+--[[Win condition Objective]]
+	
+Objective_Take_Out_Artillery = {title_id = 801030, short_desc_id = 801031, help_tip_id = 801034}
+Objective_Take_Over_Fortress = {title_id = 801065, short_desc_id = 801066, help_tip_id = 801069}	
+end
+
+--------------------------------------------------
+
+--[[ the OnGameRestore() function is mandatory!, this will only get called after loading a game ]]
+
+function OnGameRestore()
+
+		
+end
+
+
+-------------------------------------------------
+--[[ ON INITIALIZATION ]]
+-------------------------------------------------
+
+function OnInit()
+
+	--[[ RESEARCH LEVEL - sets the research level of the mission, locks researches, squads, and buildings for the appropriate mission number DOW specific!
+	 sets the research level of the mission, locks researches, squads, and buildings]]
+	Rule_SetResearchLevel( 4 )
+	
+	--[[ NIS PRESETS - turn off event cues, set the viewable space to black (faded out) and preset letterboxing 
+	turn off event cues, set the viewable space to black (faded out) and preset letterboxing ]]
+	WXP_OpeningNISPreset()
+	
+	--[[ START THE MUSIC - call the function to load the jukebox with tunes
+	call the function to load the jukebox with tunes]]
+	Rule_SetupMusicPlaylist()
+	
+	--[[ SET AI - call the function to set the pregame state of the AI 
+	call the function to set the pregame state of the AI ]]
+	Rule_PresetAI()		
+	
+	
+	
+	--[[ START NIS - calls the NIS function located in the MissionName.nis file 
+	calls the NIS function located in the MissionName.nis file ]]
+
+	Util_StartNIS( EVENTS.NIS_Opening ) 	
+
+		
+	--[[ GET THE START PLAY MISSION READY TO ROLL ]]
+	Rule_Add( Rule_GameStart )	
+	
+	
+end
+
+
+--[[ the -- Scar_AddInit(OnInit) disabled for coop function is mandatory! This registers your init function with scar. ]]
+-- Scar_AddInit(OnInit) disabled for coop
+
+
+-------------------------------------------------
+--[[ GAME RESTRICTIONS ]]
+-------------------------------------------------
+
+	--[[ Disables, enables, and grants research items ]]
+function Rule_SetResearchLevel( resLevel )
+
+	--[[ WXP Specific ]]
+	WXP_Restrict( resLevel )
+
+end
+
+
+-------------------------------------------------
+--[[ MUSIC ]]
+-------------------------------------------------
+
+function Rule_SetupMusicPlaylist()
+	t_music_silence ={}
+	t_music = {"music_mso1_perc", "music_mso1", "music_imperial_guard_theme", "music_coming_of_chaos" , "music_theme_chaos_01"}
+	t_music_first_explosion ={"character_sturnn", "character_sturnn_perc"}
+	t_music_opening_middle ={"character_sturnn"}
+	t_music_opening_complete = {"music_imperial_guard_theme", "music_imperial_guard_theme_perc"}
+	t_music_outer_gate = {"music_mso1_perc_choir"}
+	t_music_gate_doa = {"music_mso1", "music_mso1_perc"}
+	t_music_sanctum_breach ={"music_imperial_guard_theme", "music_imperial_guard_theme_perc"}
+	t_music_blood_ambiance = {"music_mso1"}
+	t_music_eldar_switch = {"playerswitch_eldar"}
+	t_music_eldar_theme = {"music_mso3", "music_mso3_perc_str"}
+	t_music_blood_gate_doa ={"music_imperial_guard_theme", "music_imperial_guard_theme_perc"}
+	t_music_end_nis = {"character_sturnn", "music_mso2_orch"}
+	
+	Playlist_Manager( PC_Music, t_music_silence, true, true , {20, 40})
+
+	t_ambient = {"Snowy_wind_1" }
+	Playlist_Manager( PC_Ambient, t_ambient, true, true , {5, 10})
+	
+end
+
+
+--[[plays this music when the player is near the blood gate]]
+function Rule_Blood_Ambiance()
+
+	if Player_AreSquadsNearMarker(g_Player1, "mkr_Chaos_Dropin") then
+	
+		Playlist_Manager( PC_Music, t_music_blood_ambiance, true, false , {20, 40})
+		Rule_Remove(Rule_Blood_Ambiance)
+
+	end
+
+
+end
+
+
+--[[plays this music when the player is near the sorcerer]]
+function Rule_Sorcerer_Stinger()
+
+	if Player_AreSquadsNearMarker(g_Player3, "mkr_Sorcerer_music") then
+		
+		Sound_PlayStinger("stinger_mso1_thesorcerer")
+		Rule_Remove(Rule_Sorcerer_Stinger)
+		
+	end
+
+
+
+end
+
+
+-------------------------------------------------
+--[[ PRESET AI ]]
+-------------------------------------------------
+
+function Rule_PresetAI()
+	
+	Cpu_EnableAll(false)	
+	
+end
+
+
+-------------------------------------------------
+--[[ START PLAY ]]
+-------------------------------------------------
+
+
+--[[ NOW TO KICK OFF THE ACTUAL MISSION ONCE THE OPENING NIS IS DONE ]]
+
+function Rule_GameStart()
+
+	if g_firstrun then
+		
+
+		--[[ set resources ]]
+		Player_SetAllResources(g_Player1, 1000, 1000, 14)
+			
+		--[[ PREACTION ]]
+		-- Use this space to add core mission functions that should be in place during the opening NIS
+
+		
+		--[[ DIFFICULTY LEVEL - gets the difficulty level from the UI and passes it into the function]]
+		Rule_SetDifficultyLevel( Difficulty_Get() )
+		
+		--[[ Get the AI doing whatever after the NIS is over ]]
+		Rule_StartAI()
+		
+		
+		--[[ FOW ]]
+		World_EnablePlayerToPlayerFOW(g_Player1, g_Player3, true)
+		World_EnablePlayerToPlayerFOW(g_Player1, g_Player5, false)	
+		World_EnablePlayerToPlayerFOW(g_Player2, g_Player6, true)			
+							 
+		--[[ Set up a Win Check ]]
+		Rule_AddInterval(Rule_EndGameWin, 1)
+		
+		--[[ Set up a Lose Check ]]
+		Rule_AddInterval(Rule_EndGameLose_Imp, 1)
+		
+
+		
+				
+		--[[ Save as soon as the opening NIS is over ]]
+		Rule_Add(Rule_Autosave_MissionStart)
+		
+		--[[ Show an Intel Event 30 seconds in ]]
+		--Rule_AddOneShot(Rule_IE_OpeningSpeech, 4)
+		
+		--[[ Generate some action ]]
+		Rule_AddOneShot(Rule_Despawn_Units, 0)
+		
+		Rule_Add(Rule_Warehouse_Capture)
+		Rule_Add(Rule_Spaceport_Capture)
+		Rule_AddInterval(Rule_Gate_Breach, 10)
+		Rule_Add(Rule_Chaos_Army_Infantry)
+		Rule_Add(Rule_Turret_Powerdown)
+		Rule_AddInterval(Rule_Breach_Gates, 3)
+		Rule_AddInterval(Rule_Near_Sentinel_Warehouse, 3)
+		Rule_AddInterval(Rule_Near_Armor_Dropzone, 3)
+		Rule_AddIntervalDelay(Rule_Imperial_Landing_Area_Clear, 3, 10)
+		Rule_AddOneShot(Rule_Imperial_Guard_Army_Table, 0)
+		Rule_AddDelay(Rule_Button_Click, 30)
+		Rule_AddIntervalDelay(Rule_Imperial_Forward_Spawning, 0, 25)
+		Rule_AddOneShot(Rule_Button_Setup, 0)
+		Rule_AddOneShot(Rule_Disorder_Kickoff, 1)
+		Rule_AddInterval(Rule_Objective_Secure_Foothold, 2)
+		Rule_AddOneShot(Rule_Eldar_Button_Setup, 0)
+		Rule_AddOneShot(Rule_Eldar_Expeditionary_Army_Table, 1)
+		
+		Rule_AddInterval(Rule_Check_Webway_Presence, 1)
+		--[[ Clean up ]]
+		Rule_Remove(Rule_GameStart)
+	end
+	
+end
+
+-------------------------------------------------
+--[[ DIFFICULTY ]]
+-------------------------------------------------
+
+function Rule_SetDifficultyLevel( difficultyLevel )
+
+	--[[ STATIC MODIFIERS ]]
+	-- Use this space to set any Static Modifiers. ifiers that will not change with the difficulty setting.
+	
+--	Difficulty_SetForAll( difficultyLevel )
+	Difficulty_SetForPlayer(g_Player2, difficultyLevel)
+	Difficulty_SetForPlayer(g_Player6, difficultyLevel)
+	
+	--[[ DIFFICULTY GENERAL RULES ]]
+	--[[ Types of things that can me done	include: 
+	a) adding resource values
+	b) changing variables for the number of starting units a player recieves 
+	b) or even activating new objectives (although we refrained from this in DoW as the increased testing requirements it dictates)
+	]]	
+	-- easy
+	if difficultyLevel == DIFFICULTY_EASY then
+		
+		--Cpu_SetDifficulty( g_Player2, AD_Standard )
+		
+	-- medium
+	elseif difficultyLevel == DIFFICULTY_NORMAL then
+		
+	-- hard
+	elseif difficultyLevel == DIFFICULTY_HARD then
+		
+	end
+
+end
+
+
+-------------------------------------------------
+--[[ AI ]]
+-------------------------------------------------
+
+function Rule_StartAI()
+	
+	Cpu_EnableAll(false)	
+
+end
+
+-------------------------------------------------
+--[[ TRACK PERSISTENT CHARACTERS ]]
+-------------------------------------------------
+-- this section keeps track of the characters, and controls losing when they die.
+function Rule_TrackCharacters()
+
+end
+
+
+-------------------------------------------------
+--[[ CORE GAME ]]
+-------------------------------------------------
+
+-------------------------------------------------
+--[[ Despawning/Respawning ]]
+-------------------------------------------------
+
+-------------------------------------------------
+
+--[[despawning servitors, sentinels and leman russes also portal effect and shelling effect]]
+function Rule_Despawn_Units()
+
+
+	--[[giving units to neutral player to avoid problems with player's vehicle cap]]
+
+	SGroup_SetPlayerOwner("sg_Spaceport_Armor", g_Player4)
+	SGroup_SetPlayerOwner("sg_Warehouse_Armor", g_Player4)
+
+	SGroup_DeSpawn("sg_Spaceport_Armor")
+	SGroup_DeSpawn("sg_Warehouse_Armor")
+	
+	EGroup_DeSpawn("eg_Carnage")
+	EGroup_DeSpawn("eg_Imperial_Base_Flares")
+	EGroup_DeSpawn("eg_Artillery_Effect")
+	EGroup_DeSpawn("eg_Eldar_Passage")
+	EGroup_DeSpawn("eg_Eldar_Exit")
+	
+	Cmd_SetStance("sg_Chaos_Artillery", STANCE_CeaseFire)	
+end
+
+
+--[[Respawn  sentinels and leman russes]]
+
+
+function Rule_Spawn_Sentinel()
+
+	SGroup_ReSpawn("sg_Spaceport_Armor")
+	SGroup_SetPlayerOwner("sg_Spaceport_Armor", g_Player1)
+	EGroup_SetPlayerOwner("eg_Mechanized_Sentinel", g_Player1)
+	EGroup_ForceAddOn("eg_Mechanized_Sentinel", "addon_guard_sentinel_depot")
+
+	Sound_PlayStinger("stinger_newigunit")
+	
+end
+
+function Rule_Spawn_Leman_Russ()
+
+	SGroup_ReSpawn("sg_Warehouse_Armor")
+	SGroup_SetPlayerOwner("sg_Warehouse_Armor", g_Player1)
+	EGroup_SetPlayerOwner("eg_Mechanized_Hellhound", g_Player1)
+	EGroup_ForceAddOn("eg_Mechanized_Hellhound", "addon_guard_hellhound_depot")
+	
+	Sound_PlayStinger("stinger_newigunit")
+	
+end
+
+function Rule_Artillery_Respawn()
+
+	EGroup_ReSpawn("eg_Artillery_Effect")
+
+end
+
+
+--[[despawning the exit after the farseer passes through it]]
+
+function Rule_Remove_Exit()
+
+	EGroup_DeSpawn("eg_Eldar_Exit")
+
+end
+
+-----------------------------------------------------
+--[[ Main Chaos Defensive force ]]
+-----------------------------------------------------
+
+--[[Set up the Chaos Army Infantry in the middle part of the fortress]]
+
+function Rule_Chaos_Army_Infantry()
+
+local i = g_Chaos_Army_iter 
+	
+
+	t_Chaos_Army = {
+		sgroup_name = { --[[1]]"sg_Chaos_Left_Gate_Marines", --[[2]]"sg_Chaos_Left_Gate_Marines2", --[[3]]"sg_Chaos_Right_Obliterator1", --[[4]]"sg_Chaos_Right_Obliterator2",  --[[5]]"sg_Sorcerer", --[[6]]"sg_Guardian1", --[[7]]"sg_Guardian2", 
+		--[[8]]"sg_Guardian3", --[[9]]"sg_Guardian4", --[[10]]"sg_Guardian5", --[[11]]"sg_Guardian6", --[[12]]"sg_Guardian7", --[[13]]"sg_Guardian8", --[[14]]"sg_Chaos_Right_Obliterator3", --[[15]]"sg_Defiler1", --[[16]]"sg_Guardian9", --[[17]]"sg_Chaos_Right_Obliterator6", 
+		--[[18]]"sg_Defiler2", --[[19]]"sg_Guardian11",	--[[20]]"sg_Guardian12", --[[21]]"sg_Guardian13", --[[22]]"sg_Guardian14", --[[23]]"sg_Chaos_Obliterator1", --[[24]]"sg_Chaos_Obliterator2", --[[25]]"sg_Chaos_Obliterator3", --[[26]]"sg_Chaos_Obliterator4", --[[27]]"sg_Guardian15", 
+		--[[28]]"sg_Guardian16", --[[29]]"sg_Guardian17", --[[30]]"sg_Guardian18",--[[31]] "sg_Guardian19", --[[32]]"sg_Guardian20", --[[33]]"sg_Guardian21", --[[34]]"sg_Guardian22", --[[35]]"sg_Khorne_Berserkers", --[[36]]"sg_Guardian23", --[[37]]"sg_Guardian24", --[[38]]"sg_Guardian25", 
+		--[[39]]"sg_Guardian26" },  
+		
+		blueprint = {--[[1]]"chaos_marine_squad", --[[2]]"chaos_squad_cultist", --[[3]]"chaos_squad_possessed_marine", --[[4]]"chaos_squad_possessed_marine",  --[[5]]"chaos_squad_sorcerer", --[[6]]"chaos_marine_squad",
+		--[[7]]"chaos_squad_cultist", --[[8]]"chaos_marine_squad", --[[9]]"chaos_squad_possessed_marine", --[[10]]"chaos_squad_cultist", --[[11]]"chaos_squad_raptor", --[[12]]"chaos_squad_raptor", --[[13]]"chaos_squad_raptor", --[[14]]"chaos_squad_possessed_marine", --[[15]]"chaos_squad_cultist", 
+		--[[16]]"chaos_squad_possessed_marine",  --[[17]]"chaos_squad_possessed_marine", --[[18]]"chaos_squad_defiler", --[[19]]"chaos_squad_raptor", --[[20]]"chaos_squad_raptor", --[[21]]"chaos_squad_raptor", --[[22]]"chaos_squad_raptor", --[[23]]"chaos_marine_squad", 
+		--[[24]]"chaos_squad_possessed_marine", --[[25]]"chaos_squad_cultist", --[[26]]"chaos_squad_cultist", --[[27]]"chaos_marine_squad", --[[28]]"chaos_squad_possessed_marine", --[[29]]"chaos_squad_cultist", --[[30]]"chaos_squad_defiler", --[[31]]"chaos_marine_squad", --[[32]]"chaos_squad_cultist",
+		--[[33]] "chaos_squad_cultist", --[[34]]"chaos_marine_squad", --[[35]]"chaos_marine_squad", --[[36]]"chaos_squad_cultist", --[[37]]"chaos_squad_cultist", --[[38]]"chaos_squad_cultist", --[[39]]"chaos_squad_cultist"},
+		
+		marker_spawn = {--[[1]]"mkr_Left_Gate_Marines", --[[2]]"mkr_Left_Gate_Marines", --[[3]]"mkr_Right_Gate_Obliterator", --[[4]]"mkr_Right_Gate_Obliterator2",
+		--[[5]]"mkr_The_Sorcerer", --[[6]]"mkr_Chaos_Guardian1", --[[7]]"mkr_Chaos_Guardian2", --[[8]]"mkr_Chaos_Guardian3", --[[9]]"mkr_Chaos_Guardian4", --[[10]]"mkr_Chaos_Guardian5", --[[11]]"mkr_Chaos_Guardian6", 
+		--[[12]]"mkr_Chaos_Guardian7", --[[13]]"mkr_Chaos_Guardian8", --[[14]]"mkr_Right_Gate_Obliterator3", --[[15]]"mkr_Left_Defiler1",	--[[16]]"mkr_Right_Gate_Obliterator4",  --[[17]]"mkr_Right_Gate_Obliterator6", --[[18]]"mkr_Left_Defiler2", 
+		--[[19]]"mkr_Patrol6", --[[20]]"mkr_Patrol12", --[[21]]"mkr_Patrol11", --[[22]]"mkr_Patrol8", --[[23]]"mkr_Guardians1", --[[24]]"mkr_Guardians2", --[[25]]"mkr_Guardians3", --[[26]]"mkr_Guardians4", --[[27]]"mkr_Chaos_Guardian9", --[[28]]"mkr_Chaos_Guardian10",
+		--[[29]]"mkr_Chaos_Guardian2", --[[30]]"mkr_Center_Guard", --[[31]]"mkr_Horror_Guard1", --[[32]]"mkr_Horror_Guard2", --[[33]] "mkr_Chaos_Guardian11", --[[34]]"mkr_Chaos_Guardian12", --[[35]]"mkr_Khorn_Passage_Defenders", --[[36]]"mkr_Cultist_Gate_Defenders1", --[[37]]"mkr_Cultist_Gate_Defenders2",
+		--[[38]]"mkr_Cultist_Gate_Defenders3", --[[39]]"mkr_Cultist_Gate_Defenders4"}, 
+		
+		stance = {--[[1]]STANCE_StandGround, --[[2]]STANCE_Hold, --[[3]]STANCE_Hold, --[[4]]STANCE_Hold, --[[5]]STANCE_Hold, --[[6]]STANCE_StandGround, --[[7]]STANCE_Hold, --[[8]]STANCE_StandGround, --[[9]]STANCE_Attack, --[[10]]STANCE_Hold,
+		--[[11]]STANCE_Hold, --[[12]]STANCE_StandGround, --[[13]]STANCE_StandGround, --[[14]]STANCE_Hold, --[[15]]STANCE_Hold, --[[16]]STANCE_Hold, --[[17]]STANCE_Hold, --[[18]]STANCE_Hold, --[[19]]STANCE_Hold, 
+		--[[20]]STANCE_StandGround, --[[21]]STANCE_StandGround, --[[22]]STANCE_StandGround, --[[23]]STANCE_StandGround, --[[24]]STANCE_Hold, --[[25]]STANCE_StandGround, --[[26]]STANCE_Hold, --[[27]]STANCE_StandGround, --[[28]]STANCE_Attack, --[[29]]STANCE_Hold, 
+		--[[30]]STANCE_Hold, --[[31]]STANCE_StandGround, --[[32]]STANCE_StandGround, --[[33]]STANCE_Hold, --[[34]]STANCE_StandGround, --[[35]]STANCE_Hold, --[[36]]STANCE_StandGround, --[[37]]STANCE_StandGround, --[[38]]STANCE_StandGround,
+		--[[39]]STANCE_StandGround},
+		
+		squad_num = {--[[1]] 1, --[[2]] 2, --[[3]] 1, --[[4]] 1, --[[5]] 1, --[[6]] 1, --[[7]] 2, --[[8]] 1, --[[9]] 1, --[[10]] 3, --[[11]] 1, --[[12]] 1, --[[13]] 1, --[[14]] 1, --[[15]] 1, --[[16]] 1,  --[[17]] 1, --[[18]] 1, --[[19]] 1, --[[20]] 1, --[[21]] 1, --[[22]] 1, 
+		--[[23]] 1, --[[24]] 1, --[[25]] 1, --[[26]] 1, --[[27]] 1, --[[28]] 1, --[[29]] 2, --[[30]] 1, --[[31]] 1, --[[32]] 3, --[[33]] 1, --[[34]] 1, --[[35]] 1, --[[36]] 1, --[[37]] 1, --[[38]] 1, --[[39]] 1}, 
+		
+		squad_size = { --[[1]] 5, --[[2]] 9, --[[3]] 2, --[[4]] 2, --[[5]] 1, --[[6]] 9, --[[7]] 9, --[[8]] 9, --[[9]] 5, --[[10]] 9, --[[11]] 4, --[[12]] 4, --[[13]] 4, --[[14]] 2, --[[15]] 7,	--[[16]] 1,  --[[17]] 3, --[[18]] 1, --[[19]] 4, --[[20]] 4, --[[21]] 4, --[[22]] 4,
+		--[[23]] 8, --[[24]] 2, --[[25]] 9, --[[26]] 7, --[[27]] 9, --[[28]] 3, --[[29]] 7, --[[30]] 1, --[[31]] 5, --[[32]] 8, --[[33]] 9, --[[34]] 5, --[[35]] 7, --[[36]] 7, --[[37]] 9, --[[38]] 7, --[[39]] 8}, 
+		
+	}
+		
+	
+	if g_Chaos_Army_iter <= table.getn(t_Chaos_Army.sgroup_name) and (SGroup_Exists(t_Chaos_Army.sgroup_name[i]) == false or SGroup_IsEmpty(t_Chaos_Army.sgroup_name[i])) then
+	
+		local sgroupID = Util_CreateSquadsAtMarkerEx(g_Player2, t_Chaos_Army.sgroup_name[i], t_Chaos_Army.blueprint[i], t_Chaos_Army.marker_spawn[i], t_Chaos_Army.squad_num[i], t_Chaos_Army.squad_size[i])
+			SGroup_AddGroup(SGroup_CreateIfNotFound("sg_Static_Chaos"), SGroup_FromName(t_Chaos_Army.sgroup_name[i]))
+			Cmd_SetStance(t_Chaos_Army.sgroup_name[i], t_Chaos_Army.stance[i])
+		
+		elseif g_Chaos_Army_iter > table.getn(t_Chaos_Army.sgroup_name) then
+			g_Chaos_Army_iter = 0
+			
+	
+			Cpu_LockSGroupAcrossPlayers("sg_Static_Chaos")
+			
+			--[[units in the inner sanctum]]
+			for k = 1, 4 do
+				Cpu_LockSGroupAcrossPlayers("sg_Gap_Cultist"..k)
+				Cmd_SetMeleeStance("sg_Gap_Cultist"..k, MSTANCE_Ranged)
+				SGroup_DeSpawn("sg_Gap_Cultist"..k)
+			end	
+			
+			Squad_ForceUpgradeWeapons(SGroup_GetSpawnedSquadAt((SGroup_FromName("sg_Guardian4")), 1), "chaos_flamer_possessed",1)
+			
+			--[[units in the eldar section]]
+			SGroup_DeSpawn("sg_Guardian21")
+			SGroup_DeSpawn("sg_Guardian2")
+			SGroup_DeSpawn("sg_Guardian17")
+			SGroup_DeSpawn("sg_Guardian3")
+			SGroup_DeSpawn("sg_Guardian16")
+			SGroup_DeSpawn("sg_Guardian4")
+			SGroup_DeSpawn("sg_Guardian5")
+			SGroup_DeSpawn("sg_Guardian22")
+			SGroup_DeSpawn("sg_Guardian15")
+			SGroup_DeSpawn("sg_Khorne_Berserkers")
+			
+			Cpu_LockEGroupAcrossPlayers("eg_Cultist_Generator_Back_Center")
+			Cpu_LockEGroupAcrossPlayers("eg_Cultist_Generator_Back_Right")
+			Cpu_LockEGroupAcrossPlayers("eg_Cultist_Generator_Back_Left")
+			Cpu_LockEGroupAcrossPlayers("eg_Cultist_Generator_Right")
+			Cpu_LockEGroupAcrossPlayers("eg_Cultist_Generator_Left")
+			Cpu_LockEGroupAcrossPlayers("eg_Chaos_Temple_Left")
+			Cpu_LockEGroupAcrossPlayers("eg_Chaos_Temple_Right")
+			
+			Cmd_SetMeleeStance("sg_Chaos_Obliterator3", MSTANCE_Ranged)
+			Cmd_SetMeleeStance("sg_Guardian20", MSTANCE_Ranged)
+			Cmd_SetMeleeStance("sg_Guardian2", MSTANCE_Ranged)
+			Cmd_SetMeleeStance("sg_Guardian17", MSTANCE_Ranged)
+			Cmd_SetMeleeStance("sg_Guardian21", MSTANCE_Ranged)
+			Cmd_SetMeleeStance("sg_Guardian5", MSTANCE_Ranged)
+			
+			Cmd_SetMeleeStance("sg_Guardian23", MSTANCE_Ranged)
+			Cmd_SetMeleeStance("sg_Guardian24", MSTANCE_Ranged)
+			Cmd_SetMeleeStance("sg_Guardian25", MSTANCE_Ranged)
+			Cmd_SetMeleeStance("sg_Guardian26", MSTANCE_Ranged)
+
+			Rule_AddInterval(Rule_Chaos_Patrol, 2)
+			Rule_Add(Rule_Right_Breach_Reaction)
+			Rule_Add(Rule_Left_Breach_Reaction)
+			
+			
+			
+			
+			Rule_Remove(Rule_Chaos_Army_Infantry)
+			
+			
+		end
+	g_Chaos_Army_iter = g_Chaos_Army_iter+1
+	 
+ end
+
+ 
+------------------------------------------------------------
+--[[ Chaos Cultist raiding army Left ]]
+------------------------------------------------------------
+
+function Rule_Chaos_Cultist_Army_Left()
+
+local i = g_Chaos_Cultist_Army_Left_iter 
+	
+
+	t_Chaos_Cultist_Army_Left = {
+		
+		sgroup_name = {--[[1]]"sg_Cultist_Attack_Left1", --[[2]]"sg_Cultist_Attack_Left2", --[[3]]"sg_Cultist_Attack_Left3", --[[4]]"sg_Cultist_Attack_Left4" },  
+		
+		blueprint = {--[[1]]"chaos_squad_cultist", --[[2]]"chaos_squad_cultist", --[[3]]"chaos_squad_cultist", --[[4]]"chaos_marine_squad"},
+		
+		marker_spawn = {--[[1]]"mkr_Cultist_Army_Left", --[[2]]"mkr_Cultist_Army_Left", --[[3]]"mkr_Cultist_Army_Left", --[[4]]"mkr_Cultist_Army_Left"}, 
+		
+		squad_num = {--[[1]] 1, --[[2]] 1, --[[3]] 1, --[[4]] 1}, 
+		
+		squad_size = {--[[1]] 9, --[[2]] 9, --[[3]] 9, --[[4]] 9}, 
+		
+	}
+	
+	local rand = World_GetRand(3, 10) 
+
+	
+	if g_Chaos_Cultist_Army_Left_iter <= table.getn(t_Chaos_Cultist_Army_Left.sgroup_name) and (SGroup_Exists(t_Chaos_Cultist_Army_Left.sgroup_name[i]) == false or SGroup_IsEmpty(t_Chaos_Cultist_Army_Left.sgroup_name[i])) then
+	
+		local sgroupID = Util_CreateSquadsAtMarkerEx(g_Player2, t_Chaos_Cultist_Army_Left.sgroup_name[i], t_Chaos_Cultist_Army_Left.blueprint[i], t_Chaos_Cultist_Army_Left.marker_spawn[i], 1, rand)
+		Cpu_LockSGroupAcrossPlayers(t_Chaos_Cultist_Army_Left.sgroup_name[i])
+		Cmd_AttackMoveMarker(t_Chaos_Cultist_Army_Left.sgroup_name[i], "mkr_Obliterator_Target")
+		
+		elseif g_Chaos_Cultist_Army_Left_iter > table.getn(t_Chaos_Cultist_Army_Left.sgroup_name) then
+			g_Chaos_Cultist_Army_Left_iter = 0
+		
+		
+		end
+	g_Chaos_Cultist_Army_Left_iter = g_Chaos_Cultist_Army_Left_iter+1
+	 
+ end
+
+  function Rule_Left_Cultist_Generation_Check()
+ 
+	if EGroup_GetAvgHealth("eg_Cultist_Generator_Left") <= 0 then
+	
+		Rule_Remove(Rule_Chaos_Cultist_Army_Left)
+		Rule_Remove(Rule_Left_Cultist_Generation_Check)
+	
+	end
+ 
+ 
+ end
+------------------------------------------------------------
+--[[ Chaos Cultist raiding army Right ]]
+------------------------------------------------------------
+
+function Rule_Chaos_Cultist_Army_Right()
+
+local i = g_Chaos_Cultist_Army_Right_iter 
+	
+
+	t_Chaos_Cultist_Army_Right = {
+		
+		sgroup_name = {--[[1]]"sg_Cultist_Attack_Right1", --[[2]]"sg_Cultist_Attack_Right2", --[[3]]"sg_Cultist_Attack_Right3", --[[4]]"sg_Cultist_Attack_Right4" },  
+		
+		blueprint = {--[[1]]"chaos_squad_cultist", --[[2]]"chaos_squad_cultist", --[[3]]"chaos_squad_cultist",--[[4]] "chaos_marine_squad"},
+		
+		marker_spawn = {--[[1]]"mkr_Cultist_Army_Right", --[[2]]"mkr_Cultist_Army_Right", --[[3]]"mkr_Cultist_Army_Right", --[[4]]"mkr_Cultist_Army_Right"}, 
+		
+		squad_num = {--[[1]] 1, --[[2]] 1, --[[3]] 1, --[[4]] 1}, 
+		
+		squad_size = {--[[1]] 9, --[[2]] 9, --[[3]] 9, --[[4]] 9}, 
+				
+	}
+		
+	local rand = World_GetRand(3, 10) 
+	
+	if g_Chaos_Cultist_Army_Right_iter <= table.getn(t_Chaos_Cultist_Army_Right.sgroup_name) and (SGroup_Exists(t_Chaos_Cultist_Army_Right.sgroup_name[i]) == false or SGroup_IsEmpty(t_Chaos_Cultist_Army_Right.sgroup_name[i])) then
+	
+		local sgroupID = Util_CreateSquadsAtMarkerEx(g_Player2, t_Chaos_Cultist_Army_Right.sgroup_name[i], t_Chaos_Cultist_Army_Right.blueprint[i], t_Chaos_Cultist_Army_Right.marker_spawn[i], 1, rand)
+		Cpu_LockSGroupAcrossPlayers(t_Chaos_Cultist_Army_Right.sgroup_name[i])
+		
+		Cmd_AttackMoveMarker(t_Chaos_Cultist_Army_Right.sgroup_name[i], "mkr_Obliterator_Target")
+		
+		
+		elseif g_Chaos_Cultist_Army_Right_iter > table.getn(t_Chaos_Cultist_Army_Right.sgroup_name) then
+			g_Chaos_Cultist_Army_Right_iter = 0
+			
+
+			
+			
+		end
+	g_Chaos_Cultist_Army_Right_iter = g_Chaos_Cultist_Army_Right_iter+1
+	 
+ end
+ 
+ function Rule_Right_Cultist_Generation_Check()
+ 
+	if EGroup_GetAvgHealth("eg_Cultist_Generator_Right") <= 0 then
+	
+		Rule_Remove(Rule_Chaos_Cultist_Army_Right)
+		Rule_Remove(Rule_Right_Cultist_Generation_Check)
+	
+	end
+ 
+ 
+ end
+ 
+---------------------------------------------------------------------
+--[[ Chaos Cultist raiding army Back Right ]]
+---------------------------------------------------------------------
+
+function Rule_Chaos_Cultist_Army_Back_Right()
+
+local i = g_Chaos_Cultist_Army_Back_Right_iter 
+	
+
+	t_Chaos_Cultist_Army_Back_Right = {
+		
+		sgroup_name = {--[[1]]"sg_Cultist_Attack_Back_Right1", --[[2]]"sg_Cultist_Attack_Back_Right2"},  
+		
+		blueprint = {--[[1]]"chaos_squad_cultist", --[[2]]"chaos_squad_cultist"},
+		
+		marker_spawn = {--[[1]]"mkr_Cultist5", --[[2]]"mkr_Cultist6"}, 
+		
+		marker_destination = {--[[1]]"mkr_Cultist5_Destination", --[[2]]"mkr_Cultist6_Destination"}, 
+		
+		squad_num = {--[[1]] 1, --[[2]] 1}, 
+		
+		squad_size = {--[[1]] 3, --[[2]] 8}, 
+		
+	}
+		
+	local rand = World_GetRand(3, 10) 
+	local rand2 = World_GetRand(1, 3) 
+	
+	if g_Chaos_Cultist_Army_Back_Right_iter <= table.getn(t_Chaos_Cultist_Army_Back_Right.sgroup_name) and (SGroup_Exists(t_Chaos_Cultist_Army_Back_Right.sgroup_name[i]) == false or SGroup_IsEmpty(t_Chaos_Cultist_Army_Back_Right.sgroup_name[i])) then
+	
+		local sgroupID = Util_CreateSquadsAtMarkerEx(g_Player2, t_Chaos_Cultist_Army_Back_Right.sgroup_name[i], t_Chaos_Cultist_Army_Back_Right.blueprint[i], t_Chaos_Cultist_Army_Back_Right.marker_spawn[i], rand2, rand)
+		Cpu_LockSGroupAcrossPlayers(t_Chaos_Cultist_Army_Back_Right.sgroup_name[i])
+		Cmd_AttackMoveMarker(t_Chaos_Cultist_Army_Back_Right.sgroup_name[i], t_Chaos_Cultist_Army_Back_Right.marker_destination[i])
+		
+		
+		elseif g_Chaos_Cultist_Army_Back_Right_iter > table.getn(t_Chaos_Cultist_Army_Back_Right.sgroup_name) then
+			g_Chaos_Cultist_Army_Back_Right_iter = 0
+				
+		end
+	g_Chaos_Cultist_Army_Back_Right_iter = g_Chaos_Cultist_Army_Back_Right_iter+1
+	 
+ end
+ 
+ function Rule_Back_Right_Cultist_Generation_Check()
+ 
+	if EGroup_GetAvgHealth("eg_Cultist_Generator_Back_Right") <= 0 then
+	
+		Rule_Remove(Rule_Chaos_Cultist_Army_Back_Right)
+		Rule_Remove(Rule_Back_Right_Cultist_Generation_Check)
+	
+	end
+ 
+ 
+ end
+
+---------------------------------------------------------------------
+--[[ Chaos Cultist raiding army Back Center ]]
+---------------------------------------------------------------------
+
+function Rule_Chaos_Cultist_Army_Back_Center()
+
+local i = g_Chaos_Cultist_Army_Back_Center_iter 
+	
+
+	t_Chaos_Cultist_Army_Back_Center = {
+		
+		sgroup_name = {--[[1]]"sg_Cultist_Attack_Back_Center1", --[[2]]"sg_Cultist_Attack_Back_Center2" },  
+		
+		blueprint = {--[[1]]"chaos_squad_cultist", --[[2]]"chaos_squad_cultist"},
+		
+		marker_spawn = {--[[1]]"mkr_Cultist3", --[[2]]"mkr_Cultist4"}, 
+		
+		marker_destination = {--[[1]]"mkr_Cultist3_Destination", --[[2]]"mkr_Cultist4_Destination"}, 
+		
+		squad_num = {--[[1]] 2, --[[2]] 2}, 
+		
+		squad_size = {--[[1]] 9, --[[2]] 8}, 
+		
+	}
+	
+	local rand = World_GetRand(3, 10) 
+	local rand2 = World_GetRand(1, 3) 	
+	
+	if g_Chaos_Cultist_Army_Back_Center_iter <= table.getn(t_Chaos_Cultist_Army_Back_Center.sgroup_name) and (SGroup_Exists(t_Chaos_Cultist_Army_Back_Center.sgroup_name[i]) == false or SGroup_IsEmpty(t_Chaos_Cultist_Army_Back_Center.sgroup_name[i])) then
+	
+		local sgroupID = Util_CreateSquadsAtMarkerEx(g_Player2, t_Chaos_Cultist_Army_Back_Center.sgroup_name[i], t_Chaos_Cultist_Army_Back_Center.blueprint[i], t_Chaos_Cultist_Army_Back_Center.marker_spawn[i], rand2, rand)
+		
+		Cpu_LockSGroupAcrossPlayers(t_Chaos_Cultist_Army_Back_Center.sgroup_name[i])
+		Cmd_AttackMoveMarker(t_Chaos_Cultist_Army_Back_Center.sgroup_name[i], t_Chaos_Cultist_Army_Back_Center.marker_destination[i])
+		
+		
+		elseif g_Chaos_Cultist_Army_Back_Center_iter > table.getn(t_Chaos_Cultist_Army_Back_Center.sgroup_name) then
+			g_Chaos_Cultist_Army_Back_Center_iter = 0
+			
+
+
+			
+			
+		end
+	g_Chaos_Cultist_Army_Back_Center_iter = g_Chaos_Cultist_Army_Back_Center_iter+1
+	 
+ end
+ 
+ function Rule_Back_Center_Cultist_Generation_Check()
+ 
+	if EGroup_GetAvgHealth("eg_Cultist_Generator_Back_Center") <= 0 then
+	
+		Rule_Remove(Rule_Chaos_Cultist_Army_Back_Center)
+		Rule_Remove(Rule_Back_Center_Cultist_Generation_Check)
+	
+	end
+ 
+ 
+ end 
+ 
+ 
+---------------------------------------------------------------------
+--[[ Chaos Cultist raiding army Back Left ]]
+---------------------------------------------------------------------
+
+function Rule_Chaos_Cultist_Army_Back_Left()
+
+local i = g_Chaos_Cultist_Army_Back_Left_iter 
+	
+
+	t_Chaos_Cultist_Army_Back_Left = {
+		sgroup_name = {--[[1]]"sg_Cultist_Attack_Back_Left1", --[[2]]"sg_Cultist_Attack_Back_Left1" },  
+		
+		blueprint = {--[[1]]"chaos_squad_cultist", --[[2]]"chaos_squad_cultist"},
+		
+		marker_spawn = {--[[1]]"mkr_Cultist1", --[[2]]"mkr_Cultist2"}, 
+		
+		marker_destination = {--[[1]]"mkr_Cultist1_Destination", --[[2]]"mkr_Cultist2_Destination"}, 
+		
+		squad_num = {--[[1]] 1, --[[2]] 1}, 
+		
+		squad_size = {--[[1]] 5, --[[2]] 8}, 
+		
+	}
+		
+	
+	if g_Chaos_Cultist_Army_Back_Left_iter <= table.getn(t_Chaos_Cultist_Army_Back_Left.sgroup_name) and (SGroup_Exists(t_Chaos_Cultist_Army_Back_Left.sgroup_name[i]) == false or SGroup_IsEmpty(t_Chaos_Cultist_Army_Back_Left.sgroup_name[i])) then
+	
+		local sgroupID = Util_CreateSquadsAtMarkerEx(g_Player2, t_Chaos_Cultist_Army_Back_Left.sgroup_name[i], t_Chaos_Cultist_Army_Back_Left.blueprint[i], t_Chaos_Cultist_Army_Back_Left.marker_spawn[i], t_Chaos_Cultist_Army_Back_Left.squad_num[i], t_Chaos_Cultist_Army_Back_Left.squad_size[i])
+		
+		Cpu_LockSGroupAcrossPlayers(t_Chaos_Cultist_Army_Back_Left.sgroup_name[i])
+		Cmd_AttackMoveMarker(t_Chaos_Cultist_Army_Back_Left.sgroup_name[i], "mkr_Obliterator_Target")
+		
+		
+		elseif g_Chaos_Cultist_Army_Back_Left_iter > table.getn(t_Chaos_Cultist_Army_Back_Left.sgroup_name) then
+			g_Chaos_Cultist_Army_Back_Left_iter = 0
+			
+
+			
+			
+		end
+	g_Chaos_Cultist_Army_Back_Left_iter = g_Chaos_Cultist_Army_Back_Left_iter+1
+	 
+ end
+ 
+ function Rule_Back_Left_Cultist_Generation_Check()
+ 
+	if EGroup_GetAvgHealth("eg_Cultist_Generator_Back_Left") <= 0 then
+	
+		Rule_Remove(Rule_Chaos_Cultist_Army_Back_Left)
+		Rule_Remove(Rule_Back_Left_Cultist_Generation_Check)
+	
+	end
+ 
+ 
+ end 
+-------------------------------------------------
+--[[ Player Army ]]
+-------------------------------------------------
+
+--[[ kicking off the creation of the respawning army for the player ]]
+function Rule_Player_Army_Kickoff()
+
+	g_Imperial_Guard_Army_iter = 1
+	
+	Rule_AddInterval(Rule_Imperial_Guard_Army_Creation, g_Reinforcement)
+	Rule_AddOneShot(Rule_Restrict_Research, 1)
+	
+		
+end
+
+
+
+-----------------------------------------------------------------
+--[[ Research granting and restricting ]]
+-----------------------------------------------------------------
+
+function Rule_Restrict_Research()
+
+	t_Player_Restrict = {
+		guard_egroup_name = { "guard_mars_pattern", "guard_thermo_plasma"}, 
+		eldar_egroup_name = { "eldar_mine_field", "eldar_soul_shrine","eldar_support_platform_scatterlaser", "eldar_support_portal", "eldar_advanced_warp_generator"},
+	}
+
+	Player_RestrictBuildingList(g_Player1, t_Player_Restrict.guard_egroup_name)
+	Player_RestrictBuildingList(g_Player3, t_Player_Restrict.eldar_egroup_name)
+	
+	local ModID = Modifier_Create(MAT_EntityType, "health_maximum_modifier", MUT_Multiplication, false, 4 , "eldar_farseer")
+	Modifier_ApplyToPlayer( ModID, g_Player3 )
+
+	local ModID2 = Modifier_Create(MAT_EntityType, "health_regeneration_modifier", MUT_Multiplication, false, 1.5 , "eldar_farseer")
+	Modifier_ApplyToPlayer( ModID2, g_Player3 )
+
+	local ModID3 = Modifier_Create(MAT_EntityType, "ability_recharge_modifier", MUT_Multiplication, false, 4 , "eldar_eldritchstorm")
+	Modifier_ApplyToPlayer( ModID3, g_Player3 )
+	
+	local ModID4 = Modifier_Create(MAT_EntityType, "ability_recharge_modifier", MUT_Multiplication, false, 4 , "eldar_psychic_storm")
+	Modifier_ApplyToPlayer( ModID4, g_Player3 )
+
+	local ModID5 = Modifier_Create(MAT_EntityType, "ability_recharge_modifier", MUT_Multiplication, false, 4 , "eldar_guide")
+	Modifier_ApplyToPlayer( ModID5, g_Player3 )
+
+	local ModID6 = Modifier_Create(MAT_EntityType, "ability_recharge_modifier", MUT_Multiplication, false, 4 , "eldar_mind_war")
+	Modifier_ApplyToPlayer( ModID6, g_Player3 )
+							 
+	local ModID7 = Modifier_Create(MAT_EntityType , "health_maximum_modifier", MUT_Multiplication, false, 4 , "guard_leaders_captain")
+	Modifier_ApplyToPlayer( ModID7, g_Player1 )
+	
+		
+	local ModID8 = Modifier_Create(MAT_EntityType, "health_maximum_modifier", MUT_Multiplication, false, 10 , "chaos_sorcerer")
+	Modifier_ApplyToPlayer( ModID8, g_Player2 )
+	
+
+	 
+	
+	Player_GrantResearch(g_Player3, "eldar_farseer_ability_research_3")
+	
+	Player_GrantResearch(g_Player3, "eldar_webway_gate_healing_research")
+	Player_RestrictResearch(g_Player3, "eldar_webway_gate_relocation_research")
+	Player_GrantResearch(g_Player1, "guard_full_scale_war")
+	Player_RestrictResearch(g_Player1, "guard_research_kasrkin_armor")
+	Player_RestrictResearch(g_Player1, "guard_research_kasrkin_speed")
+	Player_RestrictResearch(g_Player1, "guard_upgrade_ogryn_melee")
+	Player_RestrictResearch(g_Player1, "guard_upgrade_requisition_2")
+	Player_RestrictResearch(g_Player1, "guard_upgrade_power_2")
+	Player_RestrictResearch(g_Player1, "guard_enable_strafing_run")
+	Player_RestrictAbility(g_Player1, "guard_priest_fanatical")
+	Player_RestrictAbility(g_Player1, "guard_strafing_run")
+	
+	Player_RestrictSquad(g_Player3, "eldar_squad_seer_council")
+	Player_RestrictSquad(g_Player3, "eldar_squad_warp_spider")
+	Player_RestrictSquad(g_Player6, "chaos_squad_lord")
+	Player_RestrictSquad(g_Player1, "guard_squad_baneblade")
+	Player_RestrictSquad(g_Player1, "guard_squad_basilisk")
+	Player_RestrictSquad(g_Player1, "guard_squad_kasrkin")
+	Player_RestrictSquad(g_Player1, "guard_squad_lemanruss")
+	Player_RestrictSquad(g_Player1, "guard_squad_ogryns")
+	Player_RestrictSquad(g_Player2, "chaos_squad_possessed_marine")
+	Player_RestrictSquad(g_Player2, "chaos_squad_horror")
+	Player_RestrictSquad(g_Player1, "guard_squad_assassin")
+	Player_RestrictSquad(g_Player1, "guard_squad_chimera")
+	Player_RestrictSquad(g_Player1, "guard_squad_command_squad")
+
+	
+	Player_RestrictAddOn(g_Player1, "addon_guard_basilisk_depot")
+	Player_RestrictAddOn(g_Player1, "addon_guard_sentinel_depot")
+	Player_RestrictAddOn(g_Player1, "addon_guard_lemanruss_depot")
+	Player_RestrictAddOn(g_Player1, "addon_guard_hellhound_depot")
+	Player_RestrictAddOn(g_Player1, "addon_guard_kasrkin_quarters")
+	Player_RestrictAddOn(g_Player1, "addon_guard_ministorum_temple")
+	Player_RestrictAddOn(g_Player1, "addon_guard_ogryn_quarters")
+	Player_RestrictAddOn(g_Player1, "addon_guard_telepathica_temple")
+	Player_RestrictAddOn(g_Player1, "addon_guard_vindicare_temple")
+	Player_RestrictAddOn(g_Player1, "addon_guard_list_post_2")
+	Player_RestrictAddOn(g_Player1, "addon_guard_hq_2")
+	Player_RestrictBuilding(g_Player1, "guard_mechanized")
+	
+	Player_RestrictSquad(g_Player3, "eldar_squad_farseer")
+	
+	
+	
+end
+
+
+
+
+----------------------------------------------------
+--[[ player respawning army ]]
+----------------------------------------------------
+
+function Rule_Imperial_Guard_Army_Table()
+
+	g_spawnpos1 = Marker_GetPosition(Marker_FromName("mkr_Spawn_Grav1", "basic_marker"))
+	g_spawnpos2 = Marker_GetPosition(Marker_FromName("mkr_Spawn_Grav2", "basic_marker"))
+	g_spawnpos3 = Marker_GetPosition(Marker_FromName("mkr_Spawn_Grav3", "basic_marker"))
+	g_spawnpos4 = Marker_GetPosition(Marker_FromName("mkr_Spawn_Grav4", "basic_marker"))
+	g_spawnpos5 = Marker_GetPosition(Marker_FromName("mkr_Spawn_Grav1", "basic_marker"))
+	g_spawnpos6 = Marker_GetPosition(Marker_FromName("mkr_Spawn_Grav2", "basic_marker"))
+	g_spawnpos7 = Marker_GetPosition(Marker_FromName("mkr_Spawn_Grav3", "basic_marker"))
+	g_spawnpos8 = Marker_GetPosition(Marker_FromName("mkr_Spawn_Grav4", "basic_marker"))
+
+
+
+	t_Imperial_Guard_Army = {
+		
+		sgroup_name = {--[[1]]"sg_Guard1", --[[2]]"sg_Guard2", --[[3]]"sg_Guard3", --[[4]]"sg_Guard4", --[[5]]"sg_Guard5", --[[6]]"sg_Guard6", --[[7]]"sg_Guard7",  --[[8]]"sg_Commissar"},  
+		
+		blueprint = {--[[1]]"guard_squad_guardsmen", --[[2]]"guard_squad_guardsmen", --[[3]]"guard_squad_guardsmen", --[[4]]"guard_squad_guardsmen", --[[5]]"guard_squad_guardsmen", --[[6]]"guard_squad_guardsmen" ,
+		--[[7]]"guard_squad_guardsmen", --[[8]]"guard_squad_commissar"},
+		
+--		marker_spawn = {--[[1]]"mkr_Spawn_Grav1", --[[2]]"mkr_Spawn_Grav2", --[[3]]"mkr_Spawn_Grav3", --[[4]]"mkr_Spawn_Grav4", --[[5]]"mkr_Spawn_Grav1", --[[6]]"mkr_Spawn_Grav2", --[[7]]"mkr_Spawn_Grav3", --[[8]]"mkr_Spawn_Grav4"}, 
+		
+		pos_spawn = {--[[1]] g_spawnpos1, --[[2]] g_spawnpos2, --[[3]] g_spawnpos3, --[[4]] g_spawnpos4, --[[5]] g_spawnpos5, --[[6]] g_spawnpos6, --[[7]] g_spawnpos7, --[[8]] g_spawnpos8  },
+		
+		squad_num = {--[[1]] 1, --[[2]] 1, --[[3]] 1, --[[4]] 1, --[[5]] 1, --[[6]] 1, --[[7]] 1, --[[8]] 1}, 
+		
+		squad_size = {--[[1]] 9, --[[2]] 9, --[[3]] 9, --[[4]] 9, --[[5]] 9, --[[6]] 9, --[[7]] 9, --[[8]] 1,}, 
+			
+	}
+
+
+end
+
+
+function Rule_Sturnn_Track()
+
+	--[[ check to see if the group is empty AND if the boolean has been returned to false - this prevents duplicate rule adds ]]
+	if SGroup_Exists("sg_Sturnn") and SGroup_IsEmpty("sg_Sturnn") and g_sturnnreturn ~= true then
+	
+		
+		--[[ prevents duplicate rule adds ]]
+			g_sturnnreturn = true
+	
+			--[[ 6 second delay, keeps it from being instantaneous ]]
+			Rule_AddOneShot(Rule_Sturnn_Return, 6)
+				
+		
+	end
+
+end
+
+ 
+
+function Rule_Sturnn_Return()
+            
+		--[[ recreate the unit ]]
+	   Util_CreateSquadsAtPosition(g_Player1, "sg_Sturnn", "guard_squad_command_squad", g_spawnpos8, 1)
+		
+		--[[ play the fx ]]
+		World_FXEventSquad("data:Art/Events/Unit_Upgrade_Morale_FX/Reinforce_Trooper", SGroup_FromName("sg_Sturnn"))
+		
+		--[[ reset the flag ]]
+		g_sturnnreturn = false
+		
+		--[[ if no messages have played recently, play the Intel Event - this keeps messages from flooding the player ]]
+		
+		if Event_TimeSinceLast() > 15 then
+					Util_StartIntel(EVENTS.IE_Guard_ImBack)
+		end
+		
+	
+end
+
+--[[this is the rule that tracks the life of Taldeer and respawns her if need be]]
+--[[ - rule added in the nis]]
+function Rule_Taldeer_Track()
+
+	local blueprinttable = Util_MakeBlueprintTable("chaos_squad_lord_sp_msd01")
+
+            --[[ check to see if the group is empty AND if the boolean has been returned to false - this prevents duplicate rule adds ]]
+            if SGroup_Exists("sg_Farseer_Taldeer") and SGroup_IsEmpty("sg_Farseer_Taldeer") and g_taldeerreturn ~= true 
+			and SGroup_CountDeSpawned(SGroup_FromName("sg_Farseer_Taldeer")) == 0 
+			and ( SGroup_IsEmpty("sg_Farseer_Taldeer") or SGroup_ContainsBlueprints( "sg_Farseer_Taldeer", blueprinttable, false) == false ) then
+			
+			
+					--[[ prevents duplicate rule adds ]]
+					g_taldeerreturn = true
+					
+					--[[ 6 second delay, keeps it from being instantaneous ]]
+					Rule_AddOneShot(Rule_Taldeer_Return, 6)
+
+		   end
+
+end
+
+ 
+
+function Rule_Taldeer_Return()
+            
+            --[[ recreate the unit ]]
+           Util_CreateSquadsAtMarker(g_Player3, "sg_Farseer_Taldeer", "eldar_squad_farseer","mkr_Eldar_Appearance", 1)
+
+            --[[ play the fx ]]
+            World_FXEventSquad("data:Art/Events/Unit_Upgrade_Morale_FX/Reinforce_Trooper", SGroup_FromName("sg_Farseer_Taldeer"))
+
+            --[[ reset the flag ]]
+            g_taldeerreturn = false
+
+            --[[ if no messages have played recently, play the Intel Event - this keeps messages from flooding the player ]]
+
+            if Event_TimeSinceLast() > 15 then
+				Util_StartIntel(EVENTS.IE_Eldar_ImBack)
+            end
+            EventCue_DoEvent( "recruit_commander", "/Races/Shared/Upgrade_weapon", "$42890", "$42892" )
+
+end
+
+
+
+function Rule_Imperial_Guard_Army_Creation()
+
+	local i = g_Imperial_Guard_Army_iter 
+
+	
+	if g_Imperial_Guard_Army_iter <= table.getn(t_Imperial_Guard_Army.sgroup_name) and (SGroup_Exists(t_Imperial_Guard_Army.sgroup_name[i]) == false or SGroup_IsEmpty(t_Imperial_Guard_Army.sgroup_name[i])) then
+	
+	--[[ - this is the position variant of the army creator; it uses a position instead of a standard marker array to allow the spawning of the units at the location
+	of the building currently selected (in this particular case)]]
+	local sgroupID = Util_CreateSquadsAtPositionEx(g_Player1, t_Imperial_Guard_Army.sgroup_name[i], t_Imperial_Guard_Army.blueprint[i], t_Imperial_Guard_Army.pos_spawn[i], t_Imperial_Guard_Army.squad_num[i], t_Imperial_Guard_Army.squad_size[i])
+				
+				
+		elseif g_Imperial_Guard_Army_iter > table.getn(t_Imperial_Guard_Army.sgroup_name) then
+				g_Imperial_Guard_Army_iter = 0
+				g_Reinforcement = 30
+			
+				SGroup_AddGroup(SGroup_CreateIfNotFound("sg_Player_Guards"), SGroup_CreateIfNotFound("sg_Guard1"))
+				SGroup_AddGroup(SGroup_CreateIfNotFound("sg_Player_Guards"), SGroup_CreateIfNotFound("sg_Guard2"))
+				SGroup_AddGroup(SGroup_CreateIfNotFound("sg_Player_Guards"), SGroup_CreateIfNotFound("sg_Guard3"))
+				SGroup_AddGroup(SGroup_CreateIfNotFound("sg_Player_Guards"), SGroup_CreateIfNotFound("sg_Guard4"))
+				SGroup_AddGroup(SGroup_CreateIfNotFound("sg_Player_Guards"), SGroup_CreateIfNotFound("sg_Guard5"))
+				SGroup_AddGroup(SGroup_CreateIfNotFound("sg_Player_Guards"), SGroup_CreateIfNotFound("sg_Guard6"))
+				SGroup_AddGroup(SGroup_CreateIfNotFound("sg_Player_Guards"), SGroup_CreateIfNotFound("sg_Guard7"))
+				SGroup_AddGroup(SGroup_CreateIfNotFound("sg_Player_Guards"), SGroup_CreateIfNotFound("sg_Guard8"))
+				
+				Rule_AddOneShot(Rule_Check_Reinforcements, 0)
+				Rule_Remove(Rule_Imperial_Guard_Army_Creation)
+			
+		end
+	g_Imperial_Guard_Army_iter = g_Imperial_Guard_Army_iter+1
+
+end
+
+
+function Rule_Check_Reinforcements()
+		
+	UI_ShowCountdown(800999, g_Reinforcement)
+	Rule_AddIntervalDelay(Rule_Imperial_Guard_Army_Creation, 1 ,g_Reinforcement)
+		
+end
+
+--[[ - this is run when the player switched to eldar to stop the counter from going on]]
+function Rule_Countdown_Stop()
+
+	UI_HideCountdown()
+	Rule_Remove(Rule_Check_Reinforcements)
+	Rule_Remove(Rule_Imperial_Guard_Army_Creation)
+
+end
+
+----------------------------------------------------
+--[[ Creation of the player HQ ]]
+----------------------------------------------------
+
+function Rule_Imperial_Landing_Area_Clear()
+--[[ - those are the two strategic points in the player's start area]]
+	if EGroup_IsCapturedByPlayer("eg_Base_Strat_Point", g_Player1, true) then
+		EGroup_ReSpawn("eg_Imperial_Base_Flares")
+		Rule_AddDelay(Rule_Setting_Up_Player_HQ, 3)
+		Rule_AddIntervalDelay(Rule_Thunderhawk_Landing, 2, 2)
+		Rule_AddIntervalDelay(Rule_Scatter_Imperials, 5, 0)
+		Rule_Remove(Rule_Imperial_Landing_Area_Clear)
+	
+	end
+
+end
+
+
+
+function Rule_Setting_Up_Player_HQ()
+
+		
+	t_imperial_base = {
+		egroup_name = {--[[1]]"eg_Imperial_HQ" --[[, --[[2]]"eg_Guard_Generator"]]}, 
+		
+		blueprint = {--[[1]]"guard_hq" --[[, --[[2]]"guard_plasma_generator"]]},
+		
+		marker_spawn = {--[[1]]"mkr_Imperial_HQ" --[[, --[[2]]"mkr_Imperial_Generator"]]}, 
+		
+		health = {--[[1]] 0 --[[, --[[2]] 0]]}, 
+		
+	}
+					
+		for i = 1, table.getn(t_imperial_base.egroup_name) do 
+			
+			if (EGroup_Exists(t_imperial_base.egroup_name[i]) == false or EGroup_IsEmpty(t_imperial_base.egroup_name[i])) then
+		
+				EGroup_DeSpawn("eg_Imperial_Base_Flares")
+				local sgroupID = Entity_CreateBuildingMarker(g_Player1, t_imperial_base.egroup_name[i], t_imperial_base.blueprint[i], t_imperial_base.marker_spawn[i], t_imperial_base.health[i])
+				
+
+				EGroup_AddGroup(EGroup_CreateIfNotFound("eg_Imperial_Base"), EGroup_CreateIfNotFound(t_imperial_base.egroup_name[i]))
+
+				
+			elseif EGroup_Count(EGroup_CreateIfNotFound("eg_Imperial_Base")) == table.getn(t_imperial_base.egroup_name) then
+				
+				Rule_AddInterval(Rule_HQ_Health, 1)				
+				Rule_Remove(Rule_Scatter_Imperials)
+				Rule_Remove(Rule_Setting_Up_Player_HQ)
+			end
+		end
+		
+end
+
+function Rule_Scatter_Imperials()
+
+	--[[ - clearing the area where the imperial HQ is to be made]]
+	
+	World_ScatterSquadsMarker("mkr_Imperial_HQ")
+
+	
+end
+
+
+--[[ - this function is to get the player's enginseers to build up his base]]
+
+function Rule_Begin_Construction()
+	
+	local i = g_building
+
+	if  g_building <= table.getn(t_imperial_base.egroup_name) and  Squad_GetActiveCommand(SGroup_GetSpawnedSquadAt(SGroup_CreateIfNotFound("sg_Imperial_Builder"), 1)) == SQUADSTATEID_Idle then
+		
+		Command_SquadEntity(g_Player5, SGroup_FromName("sg_Imperial_Builder"), SCMD_BuildStructure, EGroup_FromName(t_imperial_base.egroup_name[i]))
+		
+			if EGroup_GetAvgHealth(t_imperial_base.egroup_name[i]) == 1 then
+				g_building = g_building+1
+			end
+	elseif  g_building > table.getn(t_imperial_base.egroup_name)  then
+	
+
+		Rule_Remove(Rule_Begin_Construction)
+		
+	elseif EGroup_Exists(t_imperial_base.egroup_name[i]) == false then
+	
+		Rule_Remove(Rule_Begin_Construction)
+		
+	end
+
+end
+
+function Rule_Thunderhawk_Landing()
+
+	if EGroup_Count(EGroup_CreateIfNotFound("eg_Imperial_Base")) == table.getn(t_imperial_base.egroup_name) then
+		Util_CreateSquadsAtMarker(g_Player5, "sg_Imperial_Dropship", "npc_Valkyrie", "mkr_Dropship_Landing_Spot", 1)
+		Anim_PlaySGroupAnim(SGroup_FromName("sg_Imperial_Dropship"), "sp_land")
+		
+		Rule_AddOneShot(Rule_Unload_Builders, 5)
+		Rule_Remove(Rule_Thunderhawk_Landing)
+	end
+	
+end
+
+
+
+function Rule_Unload_Builders()
+
+	Util_CreateSquadsAtMarker(g_Player5, "sg_Imperial_Builder", "guard_squad_enginseer", "mkr_Imperial_Builders", 2)
+	local ModID = Modifier_Create(MAT_EntityType, "construction_speed_modifier", MUT_Multiplication, false, 4 , "guard_support_enginseer")
+	g_Build_Speed = Modifier_ApplyToPlayer( ModID, g_Player5 )
+	EGroup_DeSpawn("eg_Imperial_Base_Flares")
+	Rule_AddOneShot(Rule_Thunderhawk_Takeoff, 3)
+
+end
+
+function	Rule_Thunderhawk_Takeoff()
+
+	Anim_PlaySGroupAnim(SGroup_FromName("sg_Imperial_Dropship"), "sp_take_off")	
+	Rule_AddOneShot(Rule_Begin_Construction, 2)
+
+	Rule_AddInterval(Rule_Objective_Build_Base, 1)
+	Rule_AddOneShot(Rule_Remove_Dropship, 6)
+
+end
+
+
+function Rule_Remove_Dropship()
+
+	SGroup_DeSpawn("sg_Imperial_Dropship")
+
+
+end
+
+
+
+function Rule_HQ_Health()
+
+	if EGroup_Exists("eg_Imperial_HQ") and EGroup_IsEmpty("eg_Imperial_HQ") then
+	
+		Rule_RemoveAll()
+		Fade_Start(4, false)
+		World_SetTeamWin( g_enemy, "" )
+		Rule_AddIntervalEx( Rule_GameOver,5,1 )
+	
+	end
+
+
+end
+----------------------------------------------------
+--[[ Checks ]]
+----------------------------------------------------
+
+	
+	
+--[[ Warehouse capture]]
+
+function Rule_Warehouse_Capture()
+
+		if Player_OwnsEGroup(g_Player1, "eg_Warehouse_Strat_Point")  then
+		
+			--[[removing mini-map ping]]
+			Objective_PingRemove(Objective_Control_Spaceport.title_id, g_ping_spaceport)
+			MSO1_SwitchPings_RemovePing("pg_Warehouse")
+			Rule_AddOneShot(Rule_Spawn_Leman_Russ, 0)
+			Rule_Remove(Rule_Warehouse_Capture)
+			Rule_AddInterval(Rule_Warehouse_Check, 5)
+		
+		end
+end
+
+--[[Checks if the Imperial own the warehouse and if they have a leman russ before issuing another]]
+
+function Rule_Warehouse_Check()
+
+local pos = Marker_GetPosition(Marker_FromName("mkr_Warehouse", "basic_marker"))
+	
+	if SGroup_IsEmpty("sg_Warehouse_Armor") and Player_OwnsEGroup(g_Player1, "eg_Warehouse_Strat_Point") then
+	
+		Util_CreateSquadsAtPositionEx(g_Player1, "sg_Warehouse_Armor", "guard_squad_hellhound", pos, 2, 1)
+		Sound_PlayStinger("stinger_newigunit")
+	
+	end	
+	
+end
+
+--[[ Checks to see if the player remains in control of the warehouse ]]
+
+function Rule_Warehouse_Owner_Verifier()
+
+	if Player_OwnsEGroup(g_Player1, "eg_Warehouse_Strat_Point") == false then
+	
+		EGroup_SetPlayerOwner("eg_Warehouse_Turrets", g_Player4)
+		
+		Rule_Remove(Rule_Warehouse_Owner_Verifier)
+		Rule_Add(Rule_Warehouse_Capture)
+	
+
+	end
+	
+end
+
+--[[Spaceport capture]]
+
+function Rule_Spaceport_Capture()
+
+	if Player_OwnsEGroup(g_Player1, "eg_Spaceport_Strat_Point")  then
+		
+		--[[removing mini-map ping]]
+		Objective_PingRemove(Objective_Control_Warehouse.title_id, g_ping_warehouse)
+		MSO1_SwitchPings_RemovePing("pg_Spaceport")		
+		
+		Rule_AddOneShot(Rule_Spawn_Sentinel, 0)
+		Rule_Remove(Rule_Spaceport_Capture)
+		Rule_AddInterval(Rule_Spaceport_Check, 5)
+		
+	end
+	
+end
+
+
+--[[Checks to see if the player still owns the spaceport]]
+
+function Rule_Spaceport_Owner_Verifier()
+
+	if Player_OwnsEGroup(g_Player1, "eg_Spaceport_Strat_Point") == false then
+	
+		EGroup_SetPlayerOwner("eg_Spaceport_Turrets", g_Player4)
+	
+		Rule_Remove(Rule_Spaceport_Owner_Verifier)
+		Rule_Add(Rule_Spaceport_Capture)
+	
+
+	end
+	
+end
+
+--[[Checks if the Imperial own the Spaceport and if they have a sentinel before issuing another]]
+
+function Rule_Spaceport_Check()
+
+local pos = Marker_GetPosition(Marker_FromName("mkr_Spaceport", "basic_marker"))
+	
+	if SGroup_IsEmpty("sg_Spaceport_Armor") and Player_OwnsEGroup(g_Player1, "eg_Spaceport_Strat_Point") then
+	
+		Util_CreateSquadsAtPositionEx(g_Player1, "sg_Spaceport_Armor", "guard_squad_sentinel", pos, 2, 1)
+		Sound_PlayStinger("stinger_newigunit")
+		
+	end	
+	
+end
+
+--[[Check breach of second row of gates before starting to check no man's land penetration]]
+
+function Rule_Gate_Breach()
+
+	if EGroup_GetAvgHealth("eg_Gate_Left2") == 0.0 or  EGroup_GetAvgHealth("eg_Gate_Right2") == 0.0then
+	
+		Rule_AddInterval(Rule_Gap_Entrance_Left, 1)
+		Rule_AddInterval(Rule_Gap_Entrance_Right, 1)
+		Rule_AddOneShot(Rule_Artillery_Respawn, 0)
+		Rule_AddInterval(Rule_Chaos_Cultist_Army_Back_Right, 70)
+		Rule_Add(Rule_Back_Right_Cultist_Generation_Check)
+		Rule_AddInterval(Rule_Chaos_Cultist_Army_Back_Center, 70)
+		Rule_Add(Rule_Back_Center_Cultist_Generation_Check)
+		Rule_AddInterval(Rule_Chaos_Cultist_Army_Back_Left, 70)
+		Rule_Add(Rule_Back_Left_Cultist_Generation_Check)
+		
+		Rule_Remove(Rule_Gate_Breach)
+	
+	end
+	
+end
+
+
+
+--[[ Check to see if all the plasma generators are destroyed before making the turrets harmless]]
+
+function Rule_Turret_Powerdown()
+
+	if EGroup_GetAvgHealth("eg_Plasma_Turret_Generators") == 0 then
+	
+		EGroup_SetPlayerOwner("eg_Sorcerer_Turrets", g_Player4)
+		
+		Rule_Remove(Rule_Turret_Powerdown)
+		
+		Util_StartIntel(EVENTS.IE_Portal_Enter)
+				
+	end
+		
+end
+
+  
+
+
+
+----------------------------------------------------
+--[[ Transfers ]]
+----------------------------------------------------
+
+
+--[[Transfer the warehouse and its turrets to the player]]
+
+function Rule_Warehouse_Transfer()
+
+	--[[  If modified update "Rule_Warehouse_Owner_Verifier"]]
+	EGroup_SetPlayerOwner("eg_Warehouse_Turrets", g_Player1)
+		
+	Rule_Remove(Rule_Warehouse_Transfer)
+
+		
+	
+end
+
+
+--[[Transfer the spaceport and its turrets to the player]]
+
+function Rule_Spaceport_Transfer()
+
+	--[[ If modified update "Rule_Spaceport_Owner_Verifier"]]
+	EGroup_SetPlayerOwner("eg_Spaceport_Turrets", g_Player1)
+	
+	Rule_Remove(Rule_Spaceport_Transfer)
+	Rule_Add(Rule_Spaceport_Owner_Verifier)
+	
+end
+
+
+--[[Transfer the abandonned Imperial base and its turrets to the player]]
+
+function Rule_Base_Transfer()
+
+	EGroup_SetPlayerOwner("eg_Imperial_Abandonned_Base", g_Player1)
+
+		
+	Rule_Remove(Rule_Base_Transfer)
+	Rule_Add(Rule_Base_Owner_Verifier)
+		
+end
+
+
+function Rule_Defiler_Fire()
+
+
+	Cmd_AttackGroundMarker("sg_Artillery1", "mkr_Target2")
+	Cmd_AttackGroundMarker("sg_Artillery2", "mkr_Target1")
+	Cmd_AttackGroundMarker("sg_Artillery3", "mkr_Target1")
+	Rule_Remove(Rule_Defiler_Fire)
+
+end
+--------------------------------------------------------------------------------------------------
+--[[ Reaching the no man's land and triggering the moment ]]
+--------------------------------------------------------------------------------------------------
+
+
+function Rule_Gap_Entrance_Left()
+
+	
+	if EGroup_GetAvgHealth("eg_Gate_Left3") == 0.0  then
+	
+			for k = 1, 4 do
+				SGroup_ReSpawn("sg_Gap_Cultist"..k)
+			end		
+	
+			Cmd_AttackMoveMarker("sg_Gap_Cultist1", "mkr_Left_Objective1")
+			Cmd_AttackMoveMarker("sg_Gap_Cultist2", "mkr_Left_Objective1")
+			Cmd_AttackMoveMarker("sg_Gap_Cultist3", "mkr_Right_Objective1")
+			Cmd_AttackMoveMarker("sg_Gap_Cultist4", "mkr_Right_Objective1")
+			
+			Rule_AddOneShot(Rule_Objective_Breach_Inner_Sanctum_Complete, 3)
+			Rule_Add(Rule_Blood_Gate_Life)
+			Rule_AddInterval(Rule_Blood_Gate_Defender_Left, 30)
+			Rule_AddInterval(Rule_Blood_Gate_Defender_Right, 20)
+			Rule_Add(Rule_Blood_Temple_Check_Left)
+			Rule_Add(Rule_Blood_Temple_Check_Right)
+			
+			Rule_Remove(Rule_Gap_Entrance_Left)
+			Rule_Remove(Rule_Gap_Entrance_Right)
+			
+			
+						
+			Rule_Remove(Rule_Chaos_Cultist_Army_Back_Right)
+			Rule_Remove(Rule_Back_Right_Cultist_Generation_Check)
+			Rule_Remove(Rule_Chaos_Cultist_Army_Back_Center)
+			Rule_Remove(Rule_Back_Center_Cultist_Generation_Check)
+			Rule_Remove(Rule_Chaos_Cultist_Army_Back_Left)
+			Rule_Remove(Rule_Back_Left_Cultist_Generation_Check)
+	end
+end
+
+
+
+function Rule_Gap_Entrance_Right()
+	
+	
+	if EGroup_GetAvgHealth("eg_Gate_Right3") == 0.0   then
+				
+			for k = 1, 4 do
+				SGroup_ReSpawn("sg_Gap_Cultist"..k)
+			end		
+				
+				
+			Cmd_AttackMoveMarker("sg_Gap_Cultist3", "mkr_Right_Objective1")
+			Cmd_AttackMoveMarker("sg_Gap_Cultist4", "mkr_Right_Objective1")
+			Cmd_AttackMoveMarker("sg_Gap_Cultist1", "mkr_Left_Objective1")
+			Cmd_AttackMoveMarker("sg_Gap_Cultist2", "mkr_Left_Objective1")
+			
+			Rule_AddOneShot(Rule_Objective_Breach_Inner_Sanctum_Complete, 3)
+			Rule_Add(Rule_Blood_Gate_Life)
+			Rule_AddInterval(Rule_Blood_Gate_Defender_Left, 30)
+			Rule_AddInterval(Rule_Blood_Gate_Defender_Right, 20)
+			Rule_Add(Rule_Blood_Temple_Check_Left)
+			Rule_Add(Rule_Blood_Temple_Check_Right)
+			
+			Rule_Remove(Rule_Gap_Entrance_Right)
+			Rule_Remove(Rule_Gap_Entrance_Left)
+			
+			
+			Rule_Remove(Rule_Chaos_Cultist_Army_Back_Right)
+			Rule_Remove(Rule_Back_Right_Cultist_Generation_Check)
+			Rule_Remove(Rule_Chaos_Cultist_Army_Back_Center)
+			Rule_Remove(Rule_Back_Center_Cultist_Generation_Check)
+			Rule_Remove(Rule_Chaos_Cultist_Army_Back_Left)
+			Rule_Remove(Rule_Back_Left_Cultist_Generation_Check)
+			
+	end
+end
+
+--------------------------------------------------------------------------------------------------
+--[[ Blood Gate ]]
+--------------------------------------------------------------------------------------------------
+
+--[[ - after the gate is damaged to 75% of it's life it will suddenly become invulnerable and then get its life back]]
+function Rule_Blood_Gate_Life()
+
+	if EGroup_GetAvgHealth("eg_Blood_Gate") <= g_Blood_Health then
+	
+		EGroup_SetHealthInvulnerable("eg_Blood_Gate", true)
+		Rule_AddInterval(Rule_Increase_Blood_Health, 2)
+		Rule_Remove(Rule_Blood_Gate_Life)		
+	end
+
+end
+
+function Rule_Increase_Blood_Health()
+
+	if EGroup_GetAvgHealth("eg_Blood_Gate") < 1 then
+	
+		g_Blood_Health = g_Blood_Health + .05
+		EGroup_SetAvgHealth("eg_Blood_Gate", g_Blood_Health)
+
+	elseif 	EGroup_GetAvgHealth("eg_Blood_Gate") >= 1 then
+	
+		Rule_AddOneShot(Rule_Delayed_Moment, 0)
+		Rule_Remove(Rule_Increase_Blood_Health)
+	end
+end
+
+--------------------------------------------------------------------------------------------------
+--[[ Blood Gate Defenders ]]
+--------------------------------------------------------------------------------------------------
+
+function Rule_Blood_Temple_Check_Left()
+
+	if EGroup_IsEmpty("eg_Chaos_Temple_Left") then
+		Rule_Remove(Rule_Blood_Gate_Defender_Left)
+		Rule_Remove(Rule_Blood_Temple_Check_Left)
+	end
+end
+
+
+
+function Rule_Blood_Gate_Defender_Left()
+
+	local i = g_Blood_Defender_Left 
+
+	t_Blood_Defender_Left = {
+		
+		sgroup_name = {--[[1]]"sg_Blood_Left", --[[2]]"sg_Blood_Left2"},  
+		
+		blueprint = {--[[1]]"chaos_squad_cultist", --[[2]]"chaos_squad_cultist"},
+		
+		marker_spawn = {--[[1]]"mkr_Chaos_Spawn1", --[[2]]"mkr_Chaos_Spawn1"}, 
+		
+		marker_target = {--[[1]]"mkr_Obliterator_Target", --[[2]]"mkr_Obliterator_Target"},
+		
+		stance = {--[[1]]STANCE_Attack, --[[2]]STANCE_Attack},
+		
+		squad_num = {--[[1]] 1, --[[2]] 1}, 
+		
+		squad_size = {--[[1]] 5, --[[2]] 5}, 
+	}
+		
+	
+	if g_Blood_Defender_Left <= table.getn(t_Blood_Defender_Left.sgroup_name) and (SGroup_Exists(t_Blood_Defender_Left.sgroup_name[i]) == false or SGroup_IsEmpty(t_Blood_Defender_Left.sgroup_name[i])) then
+	
+		local sgroupID = Util_CreateSquadsAtMarkerEx(g_Player2, t_Blood_Defender_Left.sgroup_name[i], t_Blood_Defender_Left.blueprint[i], t_Blood_Defender_Left.marker_spawn[i], t_Blood_Defender_Left.squad_num[i], t_Blood_Defender_Left.squad_size[i])
+				Cmd_SetStance(t_Blood_Defender_Left.sgroup_name[i], t_Blood_Defender_Left.stance[i])
+				Cmd_AttackMoveMarker(	t_Blood_Defender_Left.sgroup_name[i], t_Blood_Defender_Left.marker_target[i])
+		elseif g_Blood_Defender_Left > table.getn(t_Blood_Defender_Left.sgroup_name) then
+				g_Blood_Defender_Left = 0
+				
+		end
+	g_Blood_Defender_Left = g_Blood_Defender_Left+1
+
+end
+
+
+function Rule_Blood_Temple_Check_Right()
+
+	if EGroup_IsEmpty("eg_Chaos_Temple_Right") then
+		Rule_Remove(Rule_Blood_Gate_Defender_Right)
+		Rule_Remove(Rule_Blood_Temple_Check_Right)
+	end
+end
+
+function Rule_Blood_Gate_Defender_Right()
+
+	local i = g_Blood_Defender_Right 
+
+	t_Blood_Defender_Right = {
+		
+		sgroup_name = {--[[1]]"sg_Blood_Right", --[[2]]"sg_Blood_Right2"},  
+		
+		blueprint = {--[[1]]"chaos_squad_cultist", --[[2]]"chaos_squad_cultist"},
+		
+		marker_spawn = {--[[1]]"mkr_Chaos_Spawn2", --[[2]]"mkr_Chaos_Spawn2"}, 
+		
+		marker_target = {--[[1]]"mkr_Obliterator_Target", --[[2]]"mkr_Obliterator_Target"},
+
+		stance = {--[[1]]STANCE_Attack, --[[2]]STANCE_Attack},
+		
+		squad_num = {--[[1]] 1, --[[2]] 1}, 
+		
+		squad_size = {--[[1]] 5, --[[2]] 5}, 
+	}
+
+	if g_Blood_Defender_Right <= table.getn(t_Blood_Defender_Right.sgroup_name) and (SGroup_Exists(t_Blood_Defender_Right.sgroup_name[i]) == false or SGroup_IsEmpty(t_Blood_Defender_Right.sgroup_name[i])) then
+	
+		local sgroupID = Util_CreateSquadsAtMarkerEx(g_Player2, t_Blood_Defender_Right.sgroup_name[i], t_Blood_Defender_Right.blueprint[i], t_Blood_Defender_Right.marker_spawn[i], t_Blood_Defender_Right.squad_num[i], t_Blood_Defender_Right.squad_size[i])
+				Cmd_SetStance(t_Blood_Defender_Right.sgroup_name[i], t_Blood_Defender_Right.stance[i])
+				Cmd_AttackMoveMarker(	t_Blood_Defender_Right.sgroup_name[i], t_Blood_Defender_Right.marker_target[i])
+		elseif g_Blood_Defender_Right > table.getn(t_Blood_Defender_Right.sgroup_name) then
+				g_Blood_Defender_Right = 0
+				
+		end
+	g_Blood_Defender_Right = g_Blood_Defender_Right+1
+
+end
+
+----------------------------------------------------------------------------------------------
+--[[ Patrol ]]
+----------------------------------------------------------------------------------------------
+
+
+
+function Rule_Chaos_Patrol()
+
+	local i = g_Patrol_iter
+
+	t_patrol = {
+		sgroup_name = {--[[1]]"sg_Guardian6",  --[[2]]"sg_Guardian7", --[[3]]"sg_Guardian8", --[[4]]"sg_Guardian11", --[[5]]"sg_Guardian12", --[[6]]"sg_Guardian13", --[[7]]"sg_Guardian14" },
+		
+		marker_target = {--[[1]]"mkr_Patrol1", --[[2]]"mkr_Patrol2", --[[3]]"mkr_Patrol3", --[[4]]"mkr_Patrol4", --[[5]]"mkr_Patrol5", --[[6]]"mkr_Patrol6", --[[7]]"mkr_Patrol7", --[[8]]"mkr_Patrol8", --[[9]]"mkr_Patrol8",
+		--[[10]]"mkr_Patrol9", --[[11]]"mkr_Patrol10", --[[12]]"mkr_Patrol11", --[[13]]"mkr_Patrol12", --[[14]]"mkr_Patrol13", --[[15]]"mkr_Patrol14"}, 
+	}
+	
+	if  g_Patrol_iter <= table.getn(t_patrol.sgroup_name) and (SGroup_Exists(t_patrol.sgroup_name[i]) == true and SGroup_IsEmpty(t_patrol.sgroup_name[i])) == false and Squad_GetActiveCommand(SGroup_GetSpawnedSquadAt(SGroup_CreateIfNotFound(t_patrol.sgroup_name[i]), 1)) == SQUADSTATEID_Idle then
+
+		local j = World_GetRand(1, table.getn(t_patrol.marker_target))
+	
+			Cmd_AttackMoveMarker(t_patrol.sgroup_name[i], t_patrol.marker_target[j])
+		
+	elseif g_Patrol_iter > table.getn(t_patrol.sgroup_name) then
+			g_Patrol_iter = 0
+					
+		
+	end
+	g_Patrol_iter = g_Patrol_iter+1
+end
+
+
+----------------------------------------------------------------------------------------------
+--[[ Chaos Raids ]]
+----------------------------------------------------------------------------------------------
+
+
+
+function Rule_Surprise_Move()
+
+	Cmd_SetStance("sg_Chaos_Surprise1", "STANCE_Attack")
+	Cmd_AttackMoveMarker("sg_Chaos_Surprise1", "mkr_Destination_Surprise_1")
+
+end
+
+
+function Rule_Right_Breach_Reaction()
+
+	if EGroup_GetAvgHealth("eg_Gate_Right1") <= 0 then 
+		
+		Rule_AddInterval(Rule_Chaos_Cultist_Army_Right, 60)
+		Rule_Add(Rule_Right_Cultist_Generation_Check)
+		Rule_Remove(Rule_Right_Breach_Reaction)
+		
+	end
+
+end
+
+function Rule_Left_Breach_Reaction()
+
+	if EGroup_GetAvgHealth("eg_Gate_Left1") <= 0 then 
+		
+		Rule_AddInterval(Rule_Chaos_Cultist_Army_Left, 60)
+		Rule_Add(Rule_Left_Cultist_Generation_Check)
+		
+		Rule_Remove(Rule_Left_Breach_Reaction)
+		
+		
+	end
+
+end
+
+
+
+----------------------------------------------------------------------------------------------
+--[[ Switching back from the eldar to the imperial ]]
+----------------------------------------------------------------------------------------------
+
+
+function Rule_Switch_Back()
+
+	if SGroup_GetAvgHealth("sg_Sorcerer") == 0 then
+			
+		
+		Rule_AddOneShot(Rule_Switch_Back_Nis, 0)
+
+		Cmd_StopSquads("sg_Chaos_Artillery")
+		SGroup_SetPlayerOwner("sg_Chaos_Artillery", g_Player2)
+		
+
+
+		
+		Rule_Remove(Rule_Switch_Back)
+	
+	end
+	
+end
+
+----------------------------------------------------------------------------------------------
+--[[ Intel event to breach outer gates ]]
+----------------------------------------------------------------------------------------------
+
+function	Rule_Breach_Gates()
+
+	t_gate = {
+		
+		name = {"mkr_Ping_Outer_Gate1", "mkr_Ping_Outer_Gate2"}, 
+	}	
+	
+	for i = 1, 2 do
+	
+		if Player_AreSquadsNearMarker(g_Player1, t_gate.name[i]) then
+						
+			Rule_Check_AddOneShot(Rule_IE_Objective_Breach_Outer_Gate, 1)
+			Rule_Remove(Rule_Breach_Gates)
+			g_Gate_Song = true
+			Sound_PlaylistClear(PC_Music)
+			Playlist_Manager( PC_Music, t_music_outer_gate, true, true , {20, 40})
+			
+			
+			if Objective_Exists(Objective_Take_Over_Fortress.title_id) == false then
+				Rule_AddIntervalDelay(Rule_Objective_Take_Over_Fortress, 1, 5)
+				g_Gate_Song = true
+				Sound_PlaylistClear(PC_Music)
+				Playlist_Manager( PC_Music, t_music_outer_gate, true, true , {20, 40})
+			end
+			
+		break
+		end
+	end
+
+end
+
+----------------------------------------------------------------------------------------------
+--[[ Forward spawning of the Imperial Guard]]
+----------------------------------------------------------------------------------------------
+
+function Rule_Button_Setup()
+
+	t_infantry_spawn = {
+		button_icon = {--[[1]]"Scar_buttons/Spawn_point_icons", --[[2]]"Scar_buttons/Spawn_point_icons", --[[3]]"Scar_buttons/Spawn_point_icons"},
+		button_description = {--[[1]]"$800800", --[[2]]"$800801"}, 
+	}
+	
+
+	g_button_spawn = Util_AbilityButton_Create(t_infantry_spawn.button_icon, t_infantry_spawn.button_description, true)
+
+
+end
+
+function Rule_Imperial_Forward_Spawning()
+
+
+	Misc_GetSelectedEntities(EGroup_CreateIfNotFound("eg_Forward_Spawning_Barracks_Potential"))
+		
+	if EGroup_Count(EGroup_CreateIfNotFound("eg_Forward_Spawning_Barracks_Potential")) > 0  and (Entity_GetBlueprintName(EGroup_GetSpawnedEntityAt(EGroup_FromName("eg_Forward_Spawning_Barracks_Potential"), 1)) == "guard_infantry") 
+	and Entity_GetBuildingProgress(EGroup_GetSpawnedEntityAt(EGroup_FromName("eg_Forward_Spawning_Barracks_Potential"), 1)) == 1 then 
+		EGroup_Clear(EGroup_CreateIfNotFound("eg_Forward_Spawning_Barracks"))
+		EGroup_AddGroup(EGroup_FromName("eg_Forward_Spawning_Barracks"), EGroup_FromName("eg_Forward_Spawning_Barracks_Potential"))
+		g_Forwardpos = EGroup_GetPosition(EGroup_FromName("eg_Forward_Spawning_Barracks"))
+		
+		if g_add_button == true then
+			Util_ButtonManagerUpdateAll()
+		else
+			Util_EGroupAbilityButton_Add2Manager(g_button_spawn, "eg_Forward_Spawning_Barracks")
+			g_add_button = true
+		end
+						
+	end
+
+end
+
+function	Rule_Button_Click()
+	--[[ - when the button is pressed the position of the selected guard_infantry becomes the spawn point for the reinforcements]]
+	if Button_GetPressed(g_button_spawn) == true then
+	
+		if g_Beacon == 1 then
+			Util_RemoveBeaconMarker(g_BeaconID)
+		end
+	
+		--[[puts the forward spawning barracks into a group and then checks to see if it still exists]]
+		EGroup_AddGroup(EGroup_CreateIfNotFound("eg_Spawning_Barracks"), EGroup_FromName("eg_Forward_Spawning_Barracks"))
+		
+		if g_barrack_checker == false then
+			Rule_AddInterval(Rule_Barrack_Checker, 1)
+			g_barrack_checker = true
+		end
+		
+		g_spawnpos1 = g_Forwardpos
+		g_spawnpos2 = g_Forwardpos
+		g_spawnpos3 = g_Forwardpos
+		g_spawnpos4 = g_Forwardpos
+		g_spawnpos5 = g_Forwardpos
+		g_spawnpos6 = g_Forwardpos
+		g_spawnpos7 = g_Forwardpos
+		g_spawnpos8 = g_Forwardpos
+
+		
+	
+		t_Imperial_Guard_Army.pos_spawn[1] = g_spawnpos1
+		t_Imperial_Guard_Army.pos_spawn[2] = g_spawnpos2
+		t_Imperial_Guard_Army.pos_spawn[3] = g_spawnpos3
+		t_Imperial_Guard_Army.pos_spawn[4] = g_spawnpos4
+		t_Imperial_Guard_Army.pos_spawn[5] = g_spawnpos5
+		t_Imperial_Guard_Army.pos_spawn[6] = g_spawnpos6
+		t_Imperial_Guard_Army.pos_spawn[7] = g_spawnpos7
+		t_Imperial_Guard_Army.pos_spawn[8] = g_spawnpos8
+
+		
+		g_BeaconID = Util_CreateBeaconPosition_Blue(g_Forwardpos)
+		g_Beacon = 1
+		g_button_imperial_pressed = true
+		
+	end
+
+end
+
+
+function Rule_Barrack_Checker()
+
+	if EGroup_IsEmpty("eg_Spawning_Barracks") then
+		g_Forwardpos = EGroup_GetPosition(EGroup_FromName("eg_Imperial_HQ"))
+		
+		g_spawnpos1 = g_Forwardpos
+		g_spawnpos2 = g_Forwardpos
+		g_spawnpos3 = g_Forwardpos
+		g_spawnpos4 = g_Forwardpos
+		g_spawnpos5 = g_Forwardpos
+		g_spawnpos6 = g_Forwardpos
+		g_spawnpos7 = g_Forwardpos
+		g_spawnpos8 = g_Forwardpos
+		
+	
+		t_Imperial_Guard_Army.pos_spawn[1] = g_spawnpos1
+		t_Imperial_Guard_Army.pos_spawn[2] = g_spawnpos2
+		t_Imperial_Guard_Army.pos_spawn[3] = g_spawnpos3
+		t_Imperial_Guard_Army.pos_spawn[4] = g_spawnpos4
+		t_Imperial_Guard_Army.pos_spawn[5] = g_spawnpos5
+		t_Imperial_Guard_Army.pos_spawn[6] = g_spawnpos6
+		t_Imperial_Guard_Army.pos_spawn[7] = g_spawnpos7
+		t_Imperial_Guard_Army.pos_spawn[8] = g_spawnpos8
+		
+		Util_RemoveBeaconMarker(g_BeaconID)
+		g_BeaconID = Util_CreateBeaconPosition_Blue(g_Forwardpos)
+		g_Beacon = 1
+		
+		g_barrack_checker = false
+		Rule_Remove(Rule_Barrack_Checker)
+	end
+
+end
+
+----------------------------------------------------------------------------------------------
+--[[ Spawning at the eldar gates]]
+----------------------------------------------------------------------------------------------
+--[[  - eldar button to spawn squads on the webway gate. ]]
+function Rule_Eldar_Button_Setup()
+
+	t_eldar_reinforce_button = {
+		button_icon = {--[[1]]"Scar_buttons/Eldar_reinforcement", --[[2]]"Scar_buttons/Eldar_reinforcement", --[[3]]"Scar_buttons/Eldar_reinforcement"},
+		button_description = {--[[1]]"$800802", --[[2]]"$800803"}, 
+	}
+	
+	
+	g_button_eldar_reinforce = Util_AbilityButton_Create(t_eldar_reinforce_button.button_icon, t_eldar_reinforce_button.button_description, true)
+
+end
+
+function Rule_Eldar_Webway_Spawning()
+	Misc_GetSelectedEntities(EGroup_CreateIfNotFound("eg_Eldar_Reinforcements_Barracks_Potential"))
+		
+	if EGroup_Count(EGroup_CreateIfNotFound("eg_Eldar_Reinforcements_Barracks_Potential")) > 0  and (Entity_GetBlueprintName(EGroup_GetSpawnedEntityAt(EGroup_FromName("eg_Eldar_Reinforcements_Barracks_Potential"), 1)) == "eldar_webway_gate") then 
+		EGroup_Clear(EGroup_CreateIfNotFound("eg_Eldar_Reinforcements_Barracks"))
+		EGroup_AddGroup(EGroup_CreateIfNotFound("eg_Eldar_Reinforcements_Barracks"), EGroup_FromName("eg_Eldar_Reinforcements_Barracks_Potential"))
+		g_Forwardposeldar = EGroup_GetPosition(EGroup_FromName("eg_Eldar_Reinforcements_Barracks"))
+		
+		if g_add_button_eldar == true then
+			Util_ButtonManagerUpdateAll()
+		else
+			Util_EGroupAbilityButton_Add2Manager(g_button_eldar_reinforce, "eg_Eldar_Reinforcements_Barracks")
+			g_add_button_eldar = true
+		end
+	
+	end
+
+end
+
+
+
+function	Rule_Button_Eldar_Click()
+	
+	if Button_GetPressed(g_button_eldar_reinforce) == true and g_Eldar_Reinforcements_Running == false then
+			
+		g_eldarspawnpos1 = g_Forwardposeldar
+		g_eldarspawnpos2 = g_Forwardposeldar
+		g_eldarspawnpos3 = g_Forwardposeldar
+			
+		t_Eldar_Expeditionary_Army.pos_spawn[1] = g_eldarspawnpos1
+		t_Eldar_Expeditionary_Army.pos_spawn[2] = g_eldarspawnpos2
+		t_Eldar_Expeditionary_Army.pos_spawn[3] = g_eldarspawnpos3
+
+		Rule_Add(Rule_Eldar_Expeditonnary_Maker)
+		g_Eldar_Reinforcements_Running = true
+		g_Eldar_Button_Pressed = true
+	end
+
+end
+
+
+----------------------------------------------------------------------------------------------
+--[[Eldar expeditionary force]]
+----------------------------------------------------------------------------------------------
+
+function Rule_Eldar_Expeditionary_Army_Table()
+
+	g_eldarspawnpos1 = Marker_GetPosition(Marker_FromName("mkr_Eldar_Seer_Council", "basic_marker"))
+	g_eldarspawnpos2 = Marker_GetPosition(Marker_FromName("mkr_Eldar_Seer_Council", "basic_marker"))
+	g_eldarspawnpos3 = Marker_GetPosition(Marker_FromName("mkr_Eldar_Dark_Reaper", "basic_marker"))
+
+	t_Eldar_Expeditionary_Army = {
+		
+		sgroup_name = {--[[1]]"sg_Seer_Council1", --[[2]]"sg_Seer_Council2", --[[3]]"sg_Dark_Reaper"},  
+			
+		blueprint = {--[[1]]"eldar_squad_seer_council", --[[2]]"eldar_squad_seer_council", --[[3]]"eldar_squad_dark_reapers"},
+		
+		pos_spawn = {--[[1]] g_eldarspawnpos1, --[[2]] g_eldarspawnpos2, --[[3]] g_eldarspawnpos3},
+		
+		stance = {--[[1]] STANCE_Hold, --[[2]]STANCE_Hold, --[[3]]STANCE_Hold},
+		
+		squad_num = {--[[1]] 1, --[[2]] 1, --[[3]] 1}, 
+		
+		squad_size = {--[[1]] 10, --[[2]] 10, --[[3]] 5}, 
+			
+	}
+
+
+end
+
+
+
+function Rule_Eldar_Expeditonnary_Maker()
+
+	local i = g_Eldar_Expeditionary_Army_iter 
+	
+		
+	if g_Eldar_Expeditionary_Army_iter <= table.getn(t_Eldar_Expeditionary_Army.sgroup_name) and (SGroup_Exists(t_Eldar_Expeditionary_Army.sgroup_name[i]) == false or SGroup_IsEmpty(t_Eldar_Expeditionary_Army.sgroup_name[i])) then
+	
+	--[[ - this is the position variant of the army creator; it uses a position instead of a standard marker array to allow the spawning of the units at the location
+	of the building currently selected (in this particular case)]]
+	local sgroupID = Util_CreateSquadsAtPositionEx(g_Player3, t_Eldar_Expeditionary_Army.sgroup_name[i], t_Eldar_Expeditionary_Army.blueprint[i], t_Eldar_Expeditionary_Army.pos_spawn[i], t_Eldar_Expeditionary_Army.squad_num[i], t_Eldar_Expeditionary_Army.squad_size[i])
+		Cmd_SetStance(t_Eldar_Expeditionary_Army.sgroup_name[i], t_Eldar_Expeditionary_Army.stance[i])
+		SGroup_AddGroup(SGroup_CreateIfNotFound("sg_Eldar_Force"),	SGroup_FromName(t_Eldar_Expeditionary_Army.sgroup_name[i]))	
+			
+		elseif g_Eldar_Expeditionary_Army_iter > table.getn(t_Imperial_Guard_Army.sgroup_name) then
+				g_Eldar_Expeditionary_Army_iter = 0
+				
+				Rule_Remove(Rule_Eldar_Expeditonnary_Maker)
+				g_Eldar_Reinforcements_Running = false
+		end
+	g_Eldar_Expeditionary_Army_iter = g_Eldar_Expeditionary_Army_iter+1
+
+end
+----------------------------------------------------------------------------------------------
+--[[ Intel event to capture the sentinel factory]]
+----------------------------------------------------------------------------------------------
+
+function	Rule_Near_Sentinel_Warehouse()
+
+	
+	if Player_AreSquadsNearMarker(g_Player1, "mkr_Left_Gate_Marines2") then
+		
+		Rule_AddOneShot(Rule_IE_Objective_Near_Sentinel_Warehouse, 0)
+		Rule_Remove(Rule_Near_Sentinel_Warehouse)
+	
+	end
+
+
+end
+
+----------------------------------------------------------------------------------------------
+--[[ Semi AI Central Chaos Army]]
+----------------------------------------------------------------------------------------------
+
+function Rule_Disorder_Kickoff()
+	
+	t_raider_jump_destination = {"mkr_Raptor_Right_Jump_Target", "mkr_Raptor_Right_Jump_Target"}
+	t_raider_jump_destination = {"mkr_Raptor_Left_Jump_Target", "mkr_Raptor_Left_Jump_Target"}
+	t_raider_jump_generation = {"mkr_Central_Gate_Chaos_Raptors", "mkr_Central_Gate_Chaos_Raptors2"}
+	t_raider_jump_group = {"sg_Central_Raptor_Raiders1", "sg_Central_Raptor_Raiders2"}
+	t_raider_jump_group2 = {"sg_Central_Raptor_Raiders3", "sg_Central_Raptor_Raiders4"}
+	
+	Player_SetAllResources(g_Player6, 2000, 2000)
+		
+
+	Cpu_SetDifficulty(g_Player6,  AD_Advanced)
+	Player_SetMaxSquadCap( g_Player6, 100 )
+	Player_SetSquadCap( g_Player6, 100 )
+	
+	Rule_AddInterval(Rule_Disorder_Generate, 45)
+	Rule_AddInterval(Rule_Disorder_Generate2, 45)
+	
+	Rule_AddInterval(Rule_Disorder_Steal, 45)
+	Rule_AddInterval(Rule_Raptor_Attack, 45)
+	Rule_AddInterval(Rule_Raptor_Attack2, 45)
+	Rule_AddIntervalDelay(Rule_Disorder_Generate3, 75, 120)
+	Rule_AddIntervalDelay(Rule_Disorder_Generate4, 75, 120)
+	
+	
+end
+
+
+function Rule_Raptor_Difficulty_Increase1()
+
+	g_Raptor_High = 9
+	Rule_AddOneShot(Rule_Raptor_Difficulty_Increase2, 500)
+end
+
+function Rule_Raptor_Difficulty_Increase2()
+
+	g_Raptor_Low = 5
+	Rule_AddOneShot(Rule_Raptor_Difficulty_Increase3, 500)
+end
+
+function Rule_Raptor_Difficulty_Increase3()
+
+	g_Raptor_Low = 1
+	g_Raptor_High = 3
+
+	Rule_AddOneShot(Rule_Raptor_Difficulty_Increase4, 500)
+end
+
+function Rule_Raptor_Difficulty_Increase4()
+
+	g_Raptor_High = 5
+
+	Rule_AddOneShot(Rule_Raptor_Difficulty_Increase5, 500)
+end
+
+function Rule_Raptor_Difficulty_Increase5()
+
+	g_Raptor_Low = 3
+	g_Raptor_High = 7
+
+end
+
+
+--[[ - this is the raptor raids that jump from the central area and harass the player]]
+function Rule_Disorder_Generate()
+	
+	if EGroup_GetAvgHealth("eg_Gate_Right1") == 0.0 then
+	
+		for i = 1, g_Raptor do
+			if EGroup_IsEmpty("eg_Central_Temple2") == false then
+				local tablenum = table.getn(t_raider_jump_destination)
+				for y = 1, tablenum do
+					local rand = World_GetRand(g_Raptor_Low, g_Raptor_High)
+					
+					if t_raider_jump_group == nil then
+					
+						t_raider_jump_group = {"sg_Central_Raptor_Raiders1", "sg_Central_Raptor_Raiders2"}
+					
+					end
+					
+					if SGroup_Exists(t_raider_jump_group[i]) == false or SGroup_IsEmpty(t_raider_jump_group[i]) then
+											
+						local r = World_GetRand(1, 2)		
+						local sgroupID = Util_CreateSquadsAtMarkerEx(g_Player2, t_raider_jump_group[i], "chaos_squad_raptor", "mkr_Central_Gate_Chaos_Raptors", 1, rand)
+						SGroup_AddGroup(SGroup_CreateIfNotFound("sg_Raptors_Right"), SGroup_FromName(t_raider_jump_group[i]))
+						Cpu_LockSGroupAcrossPlayers(t_raider_jump_group[i])
+						Cmd_SetMeleeStance(t_raider_jump_group[i], MSTANCE_Assault)
+						Cmd_JumpToMarker(t_raider_jump_group[i], "mkr_Raptor_Right_Jump_Target")
+						
+						break
+					end
+				end
+			
+			elseif EGroup_IsEmpty("eg_Central_Temple2")  then
+			
+				Rule_Remove(Rule_Disorder_Generate)
+			
+			end
+		end
+	end
+end
+
+function	Rule_Raptor_Attack()
+
+	if (SGroup_Exists("sg_Raptors_Right") and SGroup_IsEmpty("sg_Raptors_Right") == false) and Squad_GetActiveCommand(SGroup_GetSpawnedSquadAt(SGroup_FromName("sg_Raptors_Right"), 1)) == SQUADSTATEID_Idle then
+
+		Cmd_AttackMoveMarker("sg_Raptors_Right", "mkr_Obliterator_Target")
+
+	end	
+end
+
+
+--[[ - this is the raptor raids that jump from the central area and harass the player]]
+function Rule_Disorder_Generate2()
+	
+	if EGroup_GetAvgHealth("eg_Gate_Left1") == 0.0 then
+	
+		for i = 1, g_Raptor do
+			if EGroup_IsEmpty("eg_Central_Temple1") == false then
+				local tablenum = table.getn(t_raider_jump_destination)
+				for y = 1, tablenum do
+					local rand = World_GetRand(g_Raptor_Low, g_Raptor_High)
+					
+				if t_raider_jump_group2 == nil then
+				
+						t_raider_jump_group2 = {"sg_Central_Raptor_Raiders3", "sg_Central_Raptor_Raiders4"}
+				
+				end
+
+
+				if SGroup_Exists(t_raider_jump_group2[i]) == false or SGroup_IsEmpty(t_raider_jump_group2[i]) then
+											
+						local r = World_GetRand(1, 2)		
+						local sgroupID = Util_CreateSquadsAtMarkerEx(g_Player2, t_raider_jump_group2[i], "chaos_squad_raptor", "mkr_Central_Gate_Chaos_Raptors2", 1, rand)
+						SGroup_AddGroup(SGroup_CreateIfNotFound("sg_Raptors_Left"), SGroup_FromName(t_raider_jump_group2[i]))
+						Cpu_LockSGroupAcrossPlayers(t_raider_jump_group2[i])
+						Cmd_SetMeleeStance(t_raider_jump_group2[i], MSTANCE_Assault)
+						Cmd_JumpToMarker(t_raider_jump_group2[i], "mkr_Raptor_Left_Jump_Target")
+						
+						break
+					end
+				end
+		
+			elseif EGroup_IsEmpty("eg_Central_Temple1") then
+				Rule_Remove(Rule_Disorder_Generate2)
+				
+					
+				
+			end
+		end
+	end
+end
+
+function	Rule_Raptor_Attack2()
+
+	if (SGroup_Exists("sg_Raptors_Left") and SGroup_IsEmpty("sg_Raptors_Left") == false) and Squad_GetActiveCommand(SGroup_GetSpawnedSquadAt(SGroup_FromName("sg_Raptors_Left"), 1)) == SQUADSTATEID_Idle then
+
+		Cmd_AttackMoveMarker("sg_Raptors_Left", "mkr_Obliterator_Target")
+
+	end	
+end
+
+
+function Rule_Disorder_Generate3()
+		if g_Breach_Inner_Gates ==  true then		
+			if EGroup_IsEmpty("eg_Central_Temple1") == false then
+				local rand = World_GetRand(3, 10)
+					if SGroup_Exists("sg_Chaos_Central_Marines1") == false or SGroup_IsEmpty("sg_Chaos_Central_Marines1") then
+						local r = World_GetRand(1, 2)		
+						local sgroupID = Util_CreateSquadsAtMarkerEx(g_Player2, "sg_Chaos_Central_Marines1", "chaos_squad_cultist", "mkr_Chaos_Central_Marines1", 2, rand)
+						Cpu_LockSGroupAcrossPlayers("sg_Chaos_Central_Marines1")
+						Cmd_AttackMoveMarker("sg_Chaos_Central_Marines1", "mkr_Obliterator_Target")
+										
+					end
+			end
+		end
+end
+
+function Rule_Disorder_Generate4()
+		if g_Breach_Inner_Gates == true then		
+			if EGroup_IsEmpty("eg_Central_Temple2") == false then
+				local rand = World_GetRand(3, 10)
+					if SGroup_Exists("sg_Chaos_Central_Marines2") == false or SGroup_IsEmpty("sg_Chaos_Central_Marines2") then
+						local r = World_GetRand(1, 2)		
+						local sgroupID = Util_CreateSquadsAtMarkerEx(g_Player2, "sg_Chaos_Central_Marines2", "chaos_squad_cultist", "mkr_Chaos_Central_Marines2", 2, rand)
+						Cpu_LockSGroupAcrossPlayers("sg_Chaos_Central_Marines2")
+						Cmd_AttackMoveMarker("sg_Chaos_Central_Marines2", "mkr_Obliterator_Target")
+										
+					end
+			end
+		end
+end
+
+
+function Rule_Disorder_Steal()
+
+		
+	local sgroupID1 = SGroup_CreateIfNotFound("sg_Central_Chaos_AI_Units")
+	SGroup_Clear(sgroupID1)
+
+	SGroup_AddGroup(sgroupID1, Player_GetSquads(g_Player6))
+	if 	g_Breach_Inner_Gates == true then
+
+		if SGroup_IsEmpty("sg_Central_Chaos_AI_Units") == false then
+		--get the count
+			local count = SGroup_CountSpawned(sgroupID1)
+				local i = 1
+					local sgroupID2 = SGroup_CreateIfNotFound("sg_Chaos_AI_Raiders"..i)
+					SGroup_Clear(sgroupID2)
+					for y = 1, 2 do
+						if SGroup_CountSpawned(sgroupID1) >= y then
+							local squadID = SGroup_GetSpawnedSquadAt(sgroupID1, y)
+							SGroup_Add(sgroupID2, squadID)
+							--remove that from the top group
+							SGroup_Remove(sgroupID1, squadID)
+						end
+					end
+					--send it in an attack move to the point
+					Cpu_LockSGroupAcrossPlayers("sg_Chaos_AI_Raiders"..i)
+					Cmd_SetStance("sg_Chaos_AI_Raiders"..i, STANCE_Hold)
+					Cmd_SetMeleeStance("sg_Chaos_AI_Raiders"..i, MSTANCE_Assault)
+					Cmd_AttackMoveMarker("sg_Chaos_AI_Raiders"..i, "mkr_Obliterator_Target")
+				end
+			
+		end
+end
+
+----------------------------------------------------
+--[[ Cultist first gate mini raid  ]]
+----------------------------------------------------
+
+
+function Rule_Cultist_Mini_Raid1()
+
+	if Player_AreSquadsNearMarker(g_Player1, "mkr_Cultist_Gate_Defenders2") then
+	
+		Cmd_AttackMoveMarker("sg_Guardian24", "mkr_Obliterator_Target")
+		Cmd_AttackMoveMarker("sg_Guardian23", "mkr_Obliterator_Target")
+	end
+
+end
+
+function Rule_Cultist_Mini_Raid2()
+
+	if Player_AreSquadsNearMarker(g_Player1, "mkr_Cultist_Gate_Defenders3") then
+	
+		Cmd_AttackMoveMarker("sg_Guardian25", "mkr_Obliterator_Target")
+		Cmd_AttackMoveMarker("sg_Guardian26", "mkr_Obliterator_Target")
+		
+	end
+
+end
+
+-----------------------------------------------------------------
+--[[ Critical Webway get Failure Check  ]]
+-----------------------------------------------------------------
+
+function Rule_Check_Webway_Presence()
+
+
+	if EGroup_Count(EGroup_FromName("eg_Webway_Gates")) < 5 then
+	
+	--[[	Rule_RemoveAll()
+		Fade_Start(4, false)
+		World_SetTeamWin( g_enemy, "" )
+		Rule_AddIntervalEx( Rule_GameOver,5,1 )
+		Rule_Remove(Rule_Check_Webway_Presence)]]
+	Rule_Remove(Rule_Check_Webway_Presence)
+	Util_StartNIS(EVENTS.NIS_Loss)
+	
+	end
+
+
+end
+
+
+
+
+----------------------------------------------------------------------------------------------
+--[[ Intel event to capture the armor dropzone]]
+----------------------------------------------------------------------------------------------
+
+function	Rule_Near_Armor_Dropzone()
+
+	
+	if Player_AreSquadsNearMarker(g_Player1, "mkr_Right_Gate_Obliterator3") then
+		
+		Rule_AddOneShot(Rule_IE_Objective_Near_Armor_Dropzone, 0)
+		Rule_Remove(Rule_Near_Armor_Dropzone)
+	
+	end
+
+
+end
+--------------------------------------------------------
+--[[Moment Nis]]
+--------------------------------------------------------
+
+
+
+function Rule_Charge()
+	
+	Util_CreateSquadsAtMarker(g_Player3, "sg_Farseer_Taldeer", "eldar_squad_farseer", "mkr_Eldar_Appearance", 1)
+	SGroup_AddGroup(SGroup_CreateIfNotFound("sg_Eldar_Force"), SGroup_FromName("sg_Farseer_Taldeer")) 
+
+	
+end
+
+
+
+
+
+
+
+function Rule_Farseer_Maker()
+
+	local i = g_Farseer 
+
+	t_Farseer = {
+		
+		sgroup_name = {--[[1]]"sg_Farseer_Taldeer"},  
+		
+		blueprint = {--[[1]]"eldar_squad_farseer"},
+		
+		marker_spawn = {--[[1]]"mkr_Eldar_Appearance"}, 
+		
+		squad_num = {--[[1]] 1}, 
+		
+		squad_size = {--[[1]] 1}, 
+	}
+		
+	
+	if g_Farseer <= table.getn(t_Farseer.sgroup_name) and (SGroup_Exists(t_Farseer.sgroup_name[i]) == false or SGroup_IsEmpty(t_Farseer.sgroup_name[i])) then
+	
+		local sgroupID = Util_CreateSquadsAtMarkerEx(g_Player3, t_Farseer.sgroup_name[i], t_Farseer.blueprint[i], t_Farseer.marker_spawn[i], t_Farseer.squad_num[i], t_Farseer.squad_size[i])
+					
+		elseif g_Farseer > table.getn(t_Farseer.sgroup_name) then
+				g_Farseer = 0
+				
+		end
+	g_Farseer = g_Farseer+1
+
+end
+
+
+function Rule_Check_Loss_Condition()
+
+	Rule_AddInterval(Rule_EndGameLose_Eldar, 1)
+
+end
+
+-------------------------------------------------
+--[[ Artillery health ]]
+-------------------------------------------------
+
+		
+function Rule_Check_Artillery1()
+
+	if SGroup_IsEmpty("sg_Artillery1") then
+		Objective_PingRemove(Objective_Take_Out_Artillery.title_id, g_ping_artillery1)
+		MSO1_SwitchPings_RemovePing("pg_Artillery1")
+		Rule_Remove(Rule_Check_Artillery1)
+	end
+
+
+end
+
+function Rule_Check_Artillery2()
+
+	if SGroup_IsEmpty("sg_Artillery2") then
+		Objective_PingRemove(Objective_Take_Out_Artillery.title_id, g_ping_artillery2)
+		MSO1_SwitchPings_RemovePing("pg_Artillery2")
+		Rule_Remove(Rule_Check_Artillery2)
+	end
+
+
+end
+
+function Rule_Check_Artillery3()
+
+	if SGroup_IsEmpty("sg_Artillery3") then
+		Objective_PingRemove(Objective_Take_Out_Artillery.title_id, g_ping_artillery3)
+		MSO1_SwitchPings_RemovePing("pg_Artillery3")
+		Rule_Remove(Rule_Check_Artillery3)
+	end
+
+
+end
+
+--------------------------------------------------------------
+--[[ Artillery random target selection ]]
+--------------------------------------------------------------
+
+function Rule_Random_Target_Selection()
+
+t_target ={"mkr_Target1", "mkr_Target2", "mkr_Target3", "mkr_Target4", "mkr_Target5", "mkr_Target6", "mkr_Target7", "mkr_Target8", "mkr_Target9", "mkr_Target10", "mkr_Target11", "mkr_Target12",
+"mkr_Target13", "mkr_Target14", "mkr_Target15", "mkr_Target16", "mkr_Target17", "mkr_Target18", "mkr_Target19", "mkr_Target20"}
+
+	for i = 1, 3 do
+	local j = World_GetRand(1, table.getn(t_target))
+	
+		Cmd_AttackGroundMarker("sg_Artillery"..i, t_target[j])
+	
+	
+	end
+
+
+end
+
+
+
+-------------------------------------------------
+--[[ GAME OVER - Player Wins ]]
+-------------------------------------------------
+
+function Rule_EndGameWin()
+
+	if g_Fortress_Control == 5 then
+		Rule_RemoveAll()
+		
+		Util_StartNIS(EVENTS.NIS_Closing)
+	--	Fade_Start(4, false)
+	--	Rule_AddIntervalEx( Rule_GameOver,5,1 )
+	--	Rule_Remove( Rule_EndGameLose )
+	
+	end
+
+end
+----------------------------------------------------
+--[[ GAME OVER - Player Loses ]]
+----------------------------------------------------
+
+
+function Rule_EndGameLose_Imp()
+	
+	if Player_OwnsEGroup(g_Player2, "eg_Drop_Strat_Point")  then
+		Rule_RemoveAll()
+		Fade_Start(4, false)
+		World_SetTeamWin( g_enemy, "" )
+		Rule_AddIntervalEx( Rule_GameOver,5,1 )
+		Rule_Remove( Rule_EndGameLose_Eldar )
+		
+	end
+	
+end
+
+function Rule_EndGameLose_Eldar()
+
+	if SGroup_GetAvgHealth("sg_Farseer_Taldeer") == 0.0 then
+	
+		Rule_RemoveAll()
+		Fade_Start(4, false)
+		World_SetTeamWin( g_enemy, "" )
+		Rule_AddIntervalEx( Rule_GameOver,5,1 )
+		Rule_Remove( Rule_EndGameLose_Eldar )
+		
+	end
+	
+end
+
+
+--[[ call this with an interval to ensure the mission ends ]]
+function Rule_GameOver()
+
+	World_SetGameOver() 
+	
+end
+
+-------------------------------------------------
+--[[ OBJECTIVES ]]
+-------------------------------------------------
+
+function Rule_Objective_Breach_Outer_Gate()
+	
+	Objective_Breach_Outer_Gate = {title_id = 801000, short_desc_id = 801001, help_tip_id = 801004}
+	
+	if Event_IsAnyRunning() == false and Objective_Exists(Objective_Breach_Outer_Gate.title_id) == false then
+		
+		Util_WXP_ObjectiveSubCreate(Objective_Breach_Outer_Gate, 801065)
+		
+		--[[adding map and mini-map pings]]
+		Rule_AddOneShot(Rule_Gate_Outer_Ping, 0)
+		g_ping_outergate1 = Objective_PingMarker(Objective_Breach_Outer_Gate.title_id, "mkr_Ping_Outer_Gate1", true, "attack")
+		g_ping_outergate2 = Objective_PingMarker(Objective_Breach_Outer_Gate.title_id, "mkr_Ping_Outer_Gate2", true, "attack")
+		
+	elseif Event_IsAnyRunning() == false and (EGroup_GetAvgHealth("eg_Gate_Left1") == 0.0 or EGroup_GetAvgHealth("eg_Gate_Right1") == 0.0 )  then 
+
+		
+		g_Fortress_Control = g_Fortress_Control + 1
+		g_Breach_Outer_Gates = true
+		
+		--[[removing map and mini-map pings]]
+		Objective_PingRemove(Objective_Breach_Outer_Gate.title_id, g_ping_outergate1)
+		Objective_PingRemove(Objective_Breach_Outer_Gate.title_id, g_ping_outergate2)
+		Rule_AddOneShot(Rule_Stop_Gate_Outer_Ping,0)
+		
+		--[[play some funky tunes once the gate is destroyed]]
+		Playlist_Manager( PC_Music, t_music_gate_doa, true, false , {20, 40})
+		
+		Util_ObjectiveComplete(Objective_Breach_Outer_Gate.title_id)
+		Rule_Add(Rule_Objective_Assault_Secondary)
+		Rule_AddOneShot(Rule_Raptor_Difficulty_Increase1, 500)
+		Rule_AddInterval(Rule_Objective_Breach_Inner_Gate, 1)
+		
+		--[[autosave]]
+		Rule_Add(Rule_Autosave_Outer_Gates_Breached)
+		Rule_Remove(Rule_Objective_Breach_Outer_Gate)
+		
+	end
+
+end
+
+function Rule_Objective_Breach_Inner_Gate()
+	
+	Objective_Breach_Inner_Gate = {title_id = 801005, short_desc_id = 801006, help_tip_id = 801009}
+	
+	if Event_IsAnyRunning() == false and Objective_Exists(Objective_Breach_Inner_Gate.title_id) == false then
+		
+		Util_WXP_ObjectiveSubCreate(Objective_Breach_Inner_Gate, 801065)
+		
+		--[[adding map and mini-map pings]]
+		Rule_AddOneShot(Rule_Gate_Inner_ping, 0)
+		g_ping_innergate1 = Objective_PingMarker(Objective_Breach_Inner_Gate.title_id, "mkr_Ping_Inner_Gate1", true, "attack")
+		g_ping_innergate2 = Objective_PingMarker(Objective_Breach_Inner_Gate.title_id, "mkr_Ping_Inner_Gate2", true, "attack")
+		
+	elseif Event_IsAnyRunning() == false and (EGroup_GetAvgHealth("eg_Gate_Left2") == 0.0 or EGroup_GetAvgHealth("eg_Gate_Right2") == 0.0 )  then 
+		
+		g_Fortress_Control = g_Fortress_Control +1
+		g_Breach_Inner_Gates = true
+		
+		Util_ObjectiveComplete(Objective_Breach_Inner_Gate.title_id)
+		
+		--[[removing map and mini-map pings]]
+		Objective_PingRemove(Objective_Breach_Inner_Gate.title_id, g_ping_innergate1)
+		Objective_PingRemove(Objective_Breach_Inner_Gate.title_id, g_ping_innergate2)
+		Rule_AddOneShot(Rule_Stop_Gate_Inner_ping, 0)
+		
+		--[[play some funky tunes once the gate is destroyed]]
+		Playlist_Manager( PC_Music, t_music_gate_doa, true, false , {20, 40})
+	
+		--[[autosave]]
+		Rule_Add(Rule_Autosave_Inner_Gates_Breached)
+	
+		Rule_AddInterval(Rule_Objective_Breach_Inner_Sanctum, 1)
+		Rule_AddInterval(Rule_Objective_Halt_Raptors, 5)
+		Rule_AddOneShot(Rule_Objective_Breach_Inner_Gate_Complete, 35)
+
+		Rule_Remove(Rule_Objective_Breach_Inner_Gate)
+		
+	end
+
+end
+
+
+function Rule_Objective_Breach_Inner_Sanctum()
+	
+	Objective_Breach_Inner_Sanctum = {title_id = 801010, short_desc_id = 801011, help_tip_id =801014}
+	
+	if Event_IsAnyRunning() == false and Objective_Exists(Objective_Breach_Inner_Sanctum.title_id) == false then
+		
+		Util_WXP_ObjectiveSubCreate(Objective_Breach_Inner_Sanctum, 801065)
+		
+		--[[adding map and mini-map pings]]
+		Rule_AddOneShot(Rule_Inner_Sanctum_Ping, 0)
+		g_ping_sanctum1 = Objective_PingMarker(Objective_Breach_Inner_Sanctum.title_id, "mkr_Ping_Inner_Sanctum1", true, "attack")
+		g_ping_sanctum2 = Objective_PingMarker(Objective_Breach_Inner_Sanctum.title_id, "mkr_Ping_Inner_Sanctum2", true, "attack")
+		
+	elseif Event_IsAnyRunning() == false and (EGroup_GetAvgHealth("eg_Gate_Left3") == 0.0 or EGroup_GetAvgHealth("eg_Gate_Right3") == 0.0 )  then 
+		
+		
+		Cmd_SetStance("sg_Chaos_Artillery", STANCE_StandGround)
+		SGroup_SetPlayerOwner("sg_Chaos_Artillery", g_Player2)
+		
+		local WeaponRange = Modifier_Create(MAT_WeaponType, "max_range_weapon_modifier", MUT_Multiplication, false, 50 , "chaos_battlecannon")
+		Modifier_ApplyToPlayer( WeaponRange, g_Player2 )
+		
+		local WeaponDamage = Modifier_Create(MAT_WeaponType, "max_damage_weapon_modifier", MUT_Multiplication, false, 0.1 , "chaos_battlecannon")
+		Modifier_ApplyToPlayer( WeaponRange, g_Player2 )
+		
+		
+		Rule_AddInterval(Rule_Random_Target_Selection, 3)
+		g_Fortress_Control = g_Fortress_Control +1
+		g_Breach_Inner_Sanctum = true
+				
+		Util_ObjectiveComplete(Objective_Breach_Inner_Sanctum.title_id)
+		
+		--[[removing map and mini-map pings]]
+		Objective_PingRemove(Objective_Breach_Inner_Sanctum.title_id, g_ping_sanctum1)
+		Objective_PingRemove(Objective_Breach_Inner_Sanctum.title_id, g_ping_sanctum1)
+		Rule_AddOneShot(Rule_Stop_Inner_Sanctum_Ping, 0)
+		
+		
+		--[[play some funky tunes once the gate is destroyed]]
+		Playlist_Manager( PC_Music, t_music_sanctum_breach, true, false , {20, 40})
+		Rule_AddInterval(Rule_Blood_Ambiance, 3)
+		
+		EGroup_SetPlayerOwner("eg_Warehouse_Turrets", g_Player1)
+		EGroup_SetPlayerOwner("eg_Spaceport_Turrets", g_Player1)
+		EGroup_SetPlayerOwner("eg_Imperial_Abandonned_Base", g_Player1)
+
+		--[[autosave]]
+		Rule_Add(Rule_Autosave_Inner_Sanctum_Breached)
+		
+		Rule_AddInterval(Rule_Objective_Breach_Blood_Gate, 1)
+		Rule_Remove(Rule_Objective_Breach_Inner_Sanctum)
+		
+	end
+
+end
+
+function Rule_Objective_Breach_Blood_Gate()
+	
+	Objective_Breach_Blood_Gate = {title_id = 801015, short_desc_id = 801016, help_tip_id = 801019}
+	
+	if Event_IsAnyRunning() == false and Objective_Exists(Objective_Breach_Blood_Gate.title_id) == false then
+		
+		Util_WXP_ObjectiveSubCreate(Objective_Breach_Blood_Gate, 801065)
+		
+		--[[adding mini-map ping]]
+		g_ping_blood = Objective_PingMarker(Objective_Breach_Blood_Gate.title_id, "mkr_Blood_Ping", true, "attack")
+		MSO1_SwitchPings_Add(g_Player1, nil, "pg_Bloodgate", "mkr_Blood_Ping")
+		
+	elseif Event_IsAnyRunning() == false and (EGroup_GetAvgHealth("eg_Blood_Gate") == 0.0)  then 
+		
+		g_Fortress_Control = g_Fortress_Control + 1
+		g_Breach_Blood_Gates = true
+				
+		--[[removing mini-map ping]]
+		Objective_PingRemove(Objective_Breach_Blood_Gate.title_id, g_ping_blood)
+		MSO1_SwitchPings_RemovePing("pg_Bloodgate")
+
+				
+		Util_ObjectiveComplete(Objective_Breach_Blood_Gate.title_id)
+	
+		Rule_Remove(Rule_Objective_Breach_Blood_Gate)
+		
+	end
+
+end
+
+
+function Rule_Objective_Take_Out_Artillery()
+	
+--[[  - This objective is located at the top of the file because it needs to be loaded right away or else the win con crashes]]	
+	
+	if Event_IsAnyRunning() == false and Objective_Exists(Objective_Take_Out_Artillery.title_id) == false then
+		
+		Util_WXP_ObjectiveSubCreate(Objective_Take_Out_Artillery, 801065)
+		
+		--[[adding mini-map ping]]
+		g_ping_artillery1 = Objective_PingMarker(Objective_Take_Out_Artillery.title_id, "mkr_Ping_Artillery1", true, "attack")
+		g_ping_artillery2 = Objective_PingMarker(Objective_Take_Out_Artillery.title_id, "mkr_Ping_Artillery2", true, "attack")
+		g_ping_artillery3 = Objective_PingMarker(Objective_Take_Out_Artillery.title_id, "mkr_Ping_Artillery3", true, "attack")
+		
+		MSO1_SwitchPings_Add(g_Player1, nil, "pg_Artillery1", "mkr_Ping_Artillery1")
+		MSO1_SwitchPings_Add(g_Player1, nil, "pg_Artillery2", "mkr_Ping_Artillery2")
+		MSO1_SwitchPings_Add(g_Player1, nil, "pg_Artillery3", "mkr_Ping_Artillery3")
+
+		Rule_AddInterval(Rule_Check_Artillery1, 1)
+		Rule_AddInterval(Rule_Check_Artillery2, 1)
+		Rule_AddInterval(Rule_Check_Artillery3, 1)
+		
+	elseif Event_IsAnyRunning() == false and (SGroup_GetAvgHealth("sg_Chaos_Artillery") == 0.0)  then 
+		
+		g_Fortress_Control = g_Fortress_Control +1
+		g_Artillery = true
+				
+		Util_ObjectiveComplete(Objective_Take_Out_Artillery.title_id)
+		
+		--[[removing mini-map ping]]
+		Objective_PingRemove(Objective_Take_Out_Artillery.title_id, g_ping_artillery1)
+		Objective_PingRemove(Objective_Take_Out_Artillery.title_id, g_ping_artillery2)
+		Objective_PingRemove(Objective_Take_Out_Artillery.title_id, g_ping_artillery3)
+		
+		Rule_Remove(Rule_Objective_Take_Out_Artillery)
+		
+	end
+
+end
+
+
+function Rule_Objective_Shut_Down_Defenses()
+	
+	Objective_Shut_Down_Defenses = {title_id = 801020, short_desc_id = 801021, help_tip_id = 801024}
+	
+	if Event_IsAnyRunning() == false and Objective_Exists(Objective_Shut_Down_Defenses.title_id) == false then
+		
+		Util_WXP_ObjectiveSubCreate(Objective_Shut_Down_Defenses, 801110)
+		
+		--[[adding map and mini-map ping]]
+		g_ping_plasma1 = Objective_PingMarker(Objective_Shut_Down_Defenses.title_id, "mkr_Ping_Generator1", true, "attack")
+		g_ping_plasma2 = Objective_PingMarker(Objective_Shut_Down_Defenses.title_id, "mkr_Ping_Generator2", true, "attack")
+		g_ping_plasma3 = Objective_PingMarker(Objective_Shut_Down_Defenses.title_id, "mkr_Ping_Generator3", true, "attack")
+		g_ping_plasma4 = Objective_PingMarker(Objective_Shut_Down_Defenses.title_id, "mkr_Ping_Generator4", true, "attack")
+		Rule_AddOneShot(Rule_Plasma_Ping, 0)
+		
+	elseif Event_IsAnyRunning() == false and (EGroup_GetAvgHealth("eg_Plasma_Turret_Generators") == 0.0)  then 
+		
+		g_Shut_Defenses = true
+		g_Eldar_Enchantment_Removal = g_Eldar_Enchantment_Removal + 1	
+		Util_ObjectiveComplete(Objective_Shut_Down_Defenses.title_id)
+		
+		--[[map and mini-map pings removed individually elsewhere]]
+		
+		--[[autosave]]
+		Rule_Add(Rule_Autosave_Generators_Destroyed)
+		Rule_AddInterval(Rule_Objective_Kill_Sorcerer, 1)
+		Rule_AddInterval(Rule_Sorcerer_Stinger, 2)
+		Rule_Remove(Rule_Objective_Shut_Down_Defenses)
+		
+	end
+
+end
+
+
+function Rule_Objective_Kill_Sorcerer()
+	
+	Objective_Kill_Sorcerer = {title_id = 801025, short_desc_id = 801026, help_tip_id = 801029}
+	
+	if Event_IsAnyRunning() == false and Objective_Exists(Objective_Kill_Sorcerer.title_id) == false then
+		
+		Util_WXP_ObjectiveSubCreate(Objective_Kill_Sorcerer, 801110)
+		
+		--[[adding map and mini-map ping]]
+		g_ping_sorcerer = Objective_PingMarker(Objective_Kill_Sorcerer.title_id, "mkr_The_Sorcerer", true, "attack")
+		MSO1_SwitchPings_Add(g_Player1, nil, "pg_Sorcerer", "mkr_The_Sorcerer")
+		
+	elseif Event_IsAnyRunning() == false and (SGroup_GetAvgHealth("sg_Sorcerer") == 0.0)  then 
+		
+		g_Kill_Sorcerer = true
+		g_Eldar_Enchantment_Removal = g_Eldar_Enchantment_Removal + 1
+
+		--[[removing mini-map ping]]
+		Objective_PingRemove(Objective_Kill_Sorcerer.title_id, g_ping_sorcerer)
+		MSO1_SwitchPings_RemovePing("pg_Sorcerer")
+		
+		Util_ObjectiveComplete(Objective_Kill_Sorcerer.title_id)
+		
+		Rule_Remove(Rule_Objective_Kill_Sorcerer)
+		
+	end
+
+end
+
+--[[ - this is the objective linked to the player chosing the location of the arrival of reinforcements]]
+function Rule_Objective_Forward_Spawning()
+
+	Objective_Forward_Spawning = {title_id = 801035, short_desc_id = 801036, help_tip_id = 801037}
+	
+	if Event_IsAnyRunning() == false and Objective_Exists(Objective_Forward_Spawning.title_id) == false then
+		
+		Util_WXP_ObjectiveSubCreate(Objective_Forward_Spawning, 801070)
+
+	elseif Event_IsAnyRunning() == false and g_button_imperial_pressed == true  then 
+								
+		Util_ObjectiveComplete(Objective_Forward_Spawning.title_id)
+		g_Foothold = g_Foothold + 1
+		Rule_Remove(Rule_Objective_Forward_Spawning)
+		
+	end
+
+end
+
+
+--[[ - this is the over arching objective for the player to secure his position on the map]]
+function Rule_Objective_Secure_Foothold()
+	
+	Objective_secure_Foothold = {title_id = 801070, short_desc_id = 801071, help_tip_id = 801072}
+	
+	if Event_IsAnyRunning() == false and Objective_Exists(Objective_secure_Foothold.title_id) == false then
+		
+		Util_WXP_ObjectiveCreate(Objective_secure_Foothold, true, g_Player1)
+		FOW_Reset()
+		Rule_AddInterval(Rule_Objective_Secure_Area, 2)
+		
+	elseif Event_IsAnyRunning() == false and g_Foothold == 6  then 
+	
+		Util_ObjectiveComplete(Objective_secure_Foothold.title_id)
+		Rule_Remove(Rule_Objective_Secure_Foothold)
+		if Objective_Exists(Objective_Take_Over_Fortress.title_id) == false then
+			Rule_AddInterval(Rule_Objective_Take_Over_Fortress, 1)
+		end
+		
+		
+	end
+
+end
+
+--[[ - this objective used to be the foothold objective and was renamed which explains why some of the rules/functions linked to it are still named
+foothold. The New foothold objective became the overall arching objective for the setting up of the player's base]]
+
+function Rule_Objective_Secure_Area()
+	
+	Objective_Secure_Area = {title_id = 801040, short_desc_id = 801041, help_tip_id = 801042}
+	
+	if Event_IsAnyRunning() == false and Objective_Exists(Objective_Secure_Area.title_id) == false then
+		
+		Util_WXP_ObjectiveSubCreate(Objective_Secure_Area, 801070)
+		Util_StartIntel(EVENTS.IE_Capture_Strategic_Points)
+		Rule_AddInterval(Rule_Secure_Area_Ping_Stopper, 1)
+		Rule_AddInterval(Rule_Secure_Area_Ping_Stopper2, 1)
+		
+		--[[adding map and mini-map ping]]
+		g_ping_securearea1 = Objective_PingMarker(Objective_Secure_Area.title_id, "mkr_Landing_Foothold_ping1", true, "attack")
+		g_ping_securearea2 = Objective_PingMarker(Objective_Secure_Area.title_id, "mkr_Landing_Foothold_ping2", true, "attack")
+		Rule_AddOneShot(Rule_Foothold_Ping, 1)
+		
+	elseif Event_IsAnyRunning() == false and EGroup_IsCapturedByPlayer("eg_Base_Strat_Point", g_Player1, true)  then 
+		
+				
+		
+		
+		Util_ObjectiveComplete(Objective_Secure_Area.title_id)
+		g_Foothold = g_Foothold + 1
+		Rule_Remove(Rule_Objective_Secure_Area)
+		
+	end
+
+end
+
+function Rule_Secure_Area_Ping_Stopper()
+
+	if g_Foothold_Left == false and EGroup_IsCapturedByPlayer("eg_Foothold_Left", g_Player1, true) then 
+
+		Rule_AddOneShot(Rule_Stop_Foothold_Left_Ping, 1)
+		Rule_Remove(Rule_Secure_Area_Ping_Stopper)
+		g_Foothold_Left = true
+
+	end
+		
+end
+
+function Rule_Secure_Area_Ping_Stopper2()
+	
+	if g_Foothold_Right == false and EGroup_IsCapturedByPlayer("eg_Foothold_Right", g_Player1, true) then 
+		
+		Rule_AddOneShot(Rule_Stop_Foothold_Right_Ping, 1)
+		Rule_Remove(Rule_Secure_Area_Ping_Stopper2)
+		g_Foothold_Right = true
+		
+	end
+
+end
+----------------------------------------------------------------
+function Rule_Objective_Build_Base()
+	
+	Objective_Build_Base = {title_id = 801045, short_desc_id = 801046, help_tip_id = 801047}
+	
+	if Event_IsAnyRunning() == false and Objective_Exists(Objective_Build_Base.title_id) == false then
+		
+		Util_WXP_ObjectiveSubCreate(Objective_Build_Base, 801070 )
+		
+		Playlist_Manager( PC_Music, t_music_opening_complete, true, true , {3, 15})
+		
+	elseif Event_IsAnyRunning() == false and Player_HasBuildingType(g_Player1, "guard_hq") then
+	--[[Entity_GetBuildingProgress(EGroup_GetSpawnedEntityAt("eg_Imperial_HQ", 1)) == 1]]   
+		
+			
+		Util_ObjectiveComplete(Objective_Build_Base.title_id)
+		SGroup_SetPlayerOwner("sg_Imperial_Builder", g_Player1)
+		g_Foothold = g_Foothold + 1
+	--	Rule_AddIntervalDelay(Rule_Objective_Forward_Spawning, 3, 10)
+		Rule_AddInterval(Rule_Objective_Build_Barracks, 1)
+		Rule_AddInterval(Rule_Objective_Build_Tactica, 1)
+		Rule_AddInterval(Rule_Objective_Build_Turrets, 1)
+	
+		Rule_Remove(Rule_Objective_Build_Base)
+		
+	end
+
+end
+---------------------------------------------------------------------
+function Rule_Objective_Build_Barracks()
+	
+	Objective_Build_Barracks = {title_id = 801050, short_desc_id = 801051, help_tip_id = 801052}
+	
+	if Event_IsAnyRunning() == false and Objective_Exists(Objective_Build_Barracks.title_id) == false then
+		
+		Util_WXP_ObjectiveSubCreate(Objective_Build_Barracks, 801070)
+		Rule_AddInterval(Rule_Infantry_Event, 1)
+	elseif Event_IsAnyRunning() == false and Player_HasBuildingType(g_Player1, "guard_infantry") then 
+								
+		Util_ObjectiveComplete(Objective_Build_Barracks.title_id)
+		
+		g_Foothold = g_Foothold + 1
+		Rule_AddIntervalDelay(Rule_Objective_Forward_Spawning, 3, 10)
+		Rule_Remove(Rule_Objective_Build_Barracks)
+		
+	end
+
+end
+
+
+function Rule_Infantry_Event()
+
+t_infantry = {"guard_infantry"}
+
+	if Player_GetBuildingsCountOnly(g_Player1, t_infantry) > 0 then
+	
+		Util_StartIntel(EVENTS.IE_Infantry_Commands)
+		Rule_Remove(Rule_Infantry_Event)
+	end
+
+end
+
+-----------------------------------------------------------------
+function Rule_Objective_Build_Tactica()
+	
+	Objective_Build_Tactica = {title_id = 801055, short_desc_id = 801056, help_tip_id = 801057}
+	
+	if Event_IsAnyRunning() == false and Objective_Exists(Objective_Build_Tactica.title_id) == false then
+		
+		Util_WXP_ObjectiveSubCreate(Objective_Build_Tactica, 801070)
+		
+		
+	elseif Event_IsAnyRunning() == false and Player_HasBuildingType(g_Player1, "guard_tactica") then 
+								
+		Util_ObjectiveComplete(Objective_Build_Tactica.title_id)
+		Util_StartIntel(EVENTS.IE_Tactica)
+		g_Foothold = g_Foothold + 1
+		Rule_Remove(Rule_Objective_Build_Tactica)
+		
+	end
+
+end
+
+
+
+
+
+-------------------------------------------------------------------
+function Rule_Objective_Build_Turrets()
+	
+	Objective_Build_Turrets = {title_id = 801060, short_desc_id = 801061, help_tip_id = 801064}
+	
+	if Event_IsAnyRunning() == false and Objective_Exists(Objective_Build_Turrets.title_id) == false then
+		
+		Util_WXP_ObjectiveSubCreate(Objective_Build_Turrets, 801070)
+		Rule_AddInterval(Rule_Turret_Event, 1)
+	elseif Event_IsAnyRunning() == false and Player_HasBuildingType(g_Player1, "guard_turret_heavy_bolter") then 
+								
+		Util_ObjectiveComplete(Objective_Build_Turrets.title_id)
+		
+		g_Foothold = g_Foothold + 1
+		Rule_Remove(Rule_Objective_Build_Turrets)
+		
+	end
+
+end
+
+
+function Rule_Turret_Event()
+
+t_turret = {"guard_turret_heavy_bolter"}
+
+	if Player_GetBuildingsCountOnly(g_Player1, t_turret) > 0 then
+	
+		Util_StartIntel(EVENTS.IE_Turrets)
+		Rule_Remove(Rule_Turret_Event)
+	end
+
+end
+
+function Rule_Objective_Take_Over_Fortress()
+	
+	--[[  - the table is at the top of the file in order to be able to have two different places where this objective could be added ]]
+	
+	if Event_IsAnyRunning() == false and Objective_Exists(Objective_Take_Over_Fortress.title_id) == false then
+		
+		Util_WXP_ObjectiveCreate(Objective_Take_Over_Fortress, true, g_Player1)
+		
+		--[[adding map and mini-map ping]]
+		g_ping_controlforteress = Objective_PingMarker(Objective_Take_Over_Fortress.title_id, "mkr_End_Objective_Reveal", true, "attack")
+		Rule_AddOneShot(Rule_Ping_End, 1)
+		
+		Rule_AddOneShot(Rule_Ping_End_Remove, 9)
+		Rule_AddIntervalDelay(Rule_Objective_Breach_Outer_Gate, 1, 5)		
+	elseif Event_IsAnyRunning() == false and g_Fortress_Control == 5 then 
+
+		Util_ObjectiveComplete(Objective_Take_Over_Fortress.title_id)
+		
+		--[[removing mini-map ping]]
+		Objective_PingRemove(Objective_Take_Over_Fortress.title_id, g_ping_controlforteress)
+		
+		Rule_Remove(Rule_Objective_Take_Over_Fortress)
+		
+	end
+
+end
+
+
+
+function Rule_Ping_End()
+
+
+	MSO1_SwitchPings_Add(g_Player1, nil, "pg_End", "mkr_End_Objective_Reveal")
+
+end
+
+function Rule_Ping_End_Remove()
+
+	MSO1_SwitchPings_RemovePing("pg_End")
+
+
+end
+
+
+--[[ - this is the objective linked to the player reinforcing his eldar forces]]
+function Rule_Objective_Eldar_Spawning()
+	
+	Objective_Eldar_Spawning = {title_id = 801075, short_desc_id = 801076, help_tip_id = 801079}
+	
+	if Event_IsAnyRunning() == false and Objective_Exists(Objective_Eldar_Spawning.title_id) == false then
+
+	Util_WXP_ObjectiveSubCreate(Objective_Eldar_Spawning, 801110)
+	
+	
+	elseif Event_IsAnyRunning() == false and g_Eldar_Button_Pressed == true  then 
+								
+		Util_ObjectiveComplete(Objective_Eldar_Spawning.title_id)
+		Rule_AddIntervalDelay(Rule_Objective_Webway_Gate, 1, 2)
+		g_Eldar_Enchantment_Removal = g_Eldar_Enchantment_Removal + 1
+		Rule_Remove(Rule_Objective_Eldar_Spawning)
+		
+	end
+
+end
+
+--[[ - this is the enter the webway gate objective]]
+function Rule_Objective_Webway_Gate()
+	
+	Objective_Webway_Gate = {title_id = 801085, short_desc_id = 801086, help_tip_id = 801089}
+	
+	if Event_IsAnyRunning() == false and Objective_Exists(Objective_Webway_Gate.title_id) == false then
+		
+		Util_WXP_ObjectiveSubCreate(Objective_Webway_Gate, 801110)
+		
+		--[[adding map and mini-map ping]]
+		g_ping_webway = Objective_PingMarker(Objective_Webway_Gate.title_id, "mkr_Webway_Ping", true, "attack")
+		
+	elseif Event_IsAnyRunning() == false and SGroup_IsInHold("sg_Eldar_Force", "eg_Webway1", true)  then 
+								
+		Util_ObjectiveComplete(Objective_Webway_Gate.title_id)
+		g_Eldar_Enchantment_Removal = g_Eldar_Enchantment_Removal + 1
+		
+		--[[removing mini-map ping]]
+		Objective_PingRemove(Objective_Webway_Gate.title_id, g_ping_webway)
+		
+		Rule_AddInterval(Rule_Objective_Shut_Down_Defenses, 1)
+		Rule_Remove(Rule_Objective_Webway_Gate)
+		
+	end
+
+end
+
+--[[ - this is the control the sentinel area secondary objective]]
+function Rule_Objective_Control_Warehouse()
+	
+	Objective_Control_Warehouse = {title_id =801090, short_desc_id = 801091, help_tip_id = 801094}
+	
+	if Event_IsAnyRunning() == false and Objective_Exists(Objective_Control_Warehouse.title_id) == false then
+		
+		Util_WXP_ObjectiveSubCreate(Objective_Control_Warehouse, 801105)
+		
+		--[[adding map and mini-map ping]]
+		g_ping_warehouse = Objective_PingMarker(Objective_Control_Warehouse.title_id, "mkr_Ping_Spaceport", true, "attack")
+		MSO1_SwitchPings_Add(g_Player1, nil, "pg_Spaceport", "mkr_Ping_Spaceport")
+
+		
+		Util_StartIntel(EVENTS.IE_Objective_Near_Sentinel_Warehouse)
+		
+	elseif Event_IsAnyRunning() == false and Player_OwnsEGroup(g_Player1, "eg_Spaceport_Strat_Point")  then 
+								
+		Util_ObjectiveComplete(Objective_Control_Warehouse.title_id)
+		g_Imperial_Secondary = g_Imperial_Secondary +1
+		Rule_Remove(Rule_Objective_Control_Warehouse)
+		
+	end
+
+end
+
+
+--[[ - this is the control the hellhound area secondary objective]]
+function Rule_Objective_Control_Spaceport()
+	
+	Objective_Control_Spaceport = {title_id =801095, short_desc_id = 801096, help_tip_id = 801099}
+	
+	if Event_IsAnyRunning() == false and Objective_Exists(Objective_Control_Spaceport.title_id) == false then
+		
+		Util_WXP_ObjectiveSubCreate(Objective_Control_Spaceport, 801105)
+		
+		--[[adding map and mini-map ping]]
+		g_ping_spaceport = Objective_PingMarker(Objective_Control_Spaceport.title_id, "mkr_Ping_Warehouse", true, "attack")
+		MSO1_SwitchPings_Add(g_Player1, nil, "pg_Warehouse", "mkr_Ping_Warehouse")
+		
+		Util_StartIntel(EVENTS.IE_Objective_Near_Armor_Dropzone)
+		
+	elseif Event_IsAnyRunning() == false and Player_OwnsEGroup(g_Player1, "eg_Warehouse_Strat_Point")  then 
+								
+		Util_ObjectiveComplete(Objective_Control_Spaceport.title_id)
+		g_Imperial_Secondary = g_Imperial_Secondary +1
+		Rule_Remove(Rule_Objective_Control_Spaceport)
+		
+	end
+
+end
+
+--[[ - this is raptor raid secondary objective]]
+function Rule_Objective_Halt_Raptors()
+	
+	Objective_Halt_Raptors = {title_id =801100, short_desc_id = 801101, help_tip_id = 801104}
+	
+	if Event_IsAnyRunning() == false and Objective_Exists(Objective_Halt_Raptors.title_id) == false then
+		
+		Util_WXP_ObjectiveSubCreate(Objective_Halt_Raptors, 801105)
+		
+		--[[adding map and mini-map ping]]
+		g_ping_raptors1 = Objective_PingMarker(Objective_Halt_Raptors.title_id, "mkr_Central_Temple1", true, "attack")
+		g_ping_raptors2 = Objective_PingMarker(Objective_Halt_Raptors.title_id, "mkr_Central_Temple2", true, "attack")
+
+		MSO1_SwitchPings_Add(g_Player1, nil, "pg_Central_Temple1", "mkr_Central_Temple1")
+		MSO1_SwitchPings_Add(g_Player1, nil, "pg_Central_Temple2", "mkr_Central_Temple2")
+		
+		Util_StartIntel(EVENTS.IE_Central_Raptors)
+		Rule_Add(Rule_Check_Existence_Temple1)
+		Rule_Add(Rule_Check_Existence_Temple2)
+		
+		if g_Imperial_Secondary == 0 then
+			
+		end
+		
+	elseif Event_IsAnyRunning() == false and EGroup_IsEmpty("eg_Central_Temples") then 
+								
+		Util_ObjectiveComplete(Objective_Halt_Raptors.title_id)
+		g_Imperial_Secondary = g_Imperial_Secondary +1
+		Rule_Remove(Rule_Objective_Halt_Raptors)
+		
+	end
+
+end
+
+function Rule_Check_Existence_Temple1()
+
+	if EGroup_IsEmpty("eg_Central_Temple1") then
+	
+		--[[removing mini-map ping]]
+		Objective_PingRemove(Objective_Halt_Raptors.title_id, g_ping_raptors1)
+		MSO1_SwitchPings_RemovePing("pg_Central_Temple1")
+		Rule_Remove(Rule_Check_Existence_Temple1)
+	end
+end	
+
+function Rule_Check_Existence_Temple2()
+
+	if EGroup_IsEmpty("eg_Central_Temple2") then
+	
+		--[[removing mini-map ping]]
+		Objective_PingRemove(Objective_Halt_Raptors.title_id, g_ping_raptors2)
+		MSO1_SwitchPings_RemovePing("pg_Central_Temple2")
+		Rule_Remove(Rule_Check_Existence_Temple2)
+	end
+end	
+
+--[[  - this is the over-arching eldar objective]]
+
+function Rule_Objective_Remove_Enchantment()
+	
+	Objective_Remove_Enchantment = {title_id = 801110, short_desc_id = 801111, help_tip_id = 801114}
+	
+	if Event_IsAnyRunning() == false and Objective_Exists(Objective_Remove_Enchantment.title_id) == false then
+		
+		Util_WXP_ObjectiveCreate(Objective_Remove_Enchantment, true, g_Player3)
+		Rule_AddIntervalDelay(Rule_Objective_Eldar_Spawning, 1, 3)
+			
+	elseif Event_IsAnyRunning() == false and g_Eldar_Enchantment_Removal == 4  then 
+		
+		Util_ObjectiveComplete(Objective_Remove_Enchantment.title_id)
+		
+		EGroup_SetHealthInvulnerable("eg_Blood_Gate", false)
+
+		Rule_AddOneShot(Rule_Switch_Back_Nis, 0)
+		
+		SGroup_SetPlayerOwner("sg_Chaos_Artillery", g_Player2)
+		
+		Rule_Remove(Rule_Taldeer_Track)
+		Rule_Remove(Rule_Taldeer_Return)
+		
+	--[[removes the eldar units and buildings so the player isn't confused by their presence]]
+		EGroup_DeSpawn("eg_Webway_Gates")
+		SGroup_DeSpawn("sg_Farseer_Taldeer")
+		SGroup_DeSpawn("sg_Eldar_Force")
+		
+		Rule_Remove(Rule_Objective_Remove_Enchantment)
+		
+	end
+
+end	
+
+
+--[[  - this is the over-arching Imperial secondary objective]]
+
+function Rule_Objective_Assault_Secondary()
+	
+	Objective_Assault_Secondary = {title_id = 801105, short_desc_id = 801106, help_tip_id = 801109}
+	
+	if Event_IsAnyRunning() == false and Objective_Exists(Objective_Assault_Secondary.title_id) == false then
+		
+		Util_WXP_ObjectiveCreate(Objective_Assault_Secondary, false)
+			
+	elseif Event_IsAnyRunning() == false and g_Imperial_Secondary == 3  then 
+		
+		Util_ObjectiveComplete(Objective_Assault_Secondary.title_id)
+		
+		Rule_Remove(Rule_Objective_Assault_Secondary)
+		
+	end
+
+end
+
+
+-------------------------------------------------------
+--[[ SWITCH MARKER FUNCTIONS ]]
+--------------------------------------------------------
+--[[
+The point of the following set of special, mission specific, util functions is
+to allow only the active player slot's Pings and Beacons to be visible
+at any point during play.
+
+Since the player has the ability to switch back and forth  on their own
+and Pings and Beacons are often created throughout the whole mission
+it became very confusing for them ALL to be visible at the same time.
+
+This set of Add, Switch, and Remove functions is aimed at resolving this issue
+-deg 
+]]
+
+--[[ MARKER ADD FUNCTION ]]
+function MSO1_SwitchPings_Add(playerid, beacon, ping, location)
+
+	if _switch == nil then
+		_switch = {}
+	end
+
+	local player = 0
+
+	if playerid == g_Player1 then
+		player = "g_Player1"
+	elseif playerid == g_Player3 then
+		player = "g_Player3"
+	end
+
+	
+	local count = table.getn(_switch)
+	local i = count+1
+	local pos = {x = 0, y = 0, z = 0}
+	if type(location) == "string" and Marker_Exists(location, "basic_marker") then
+		pos = Marker_GetPosition(Marker_FromName(location, "basic_marker"))
+	else
+		pos = location
+	end
+	
+	local template = {id = player, loc = pos, be = beacon, beid = 0, ping = ping}
+	table.insert(_switch, i , template)
+	
+	if _switch[i].be ~= nil then
+		_switch[i].beid = Util_CreateBeaconPosition_Blue(_switch[i].loc)
+	end
+	
+	if _switch[i].ping ~= nil then
+		Util_Ping_LoopingPos(_switch[i].ping, _switch[i].loc)
+	end
+
+end
+
+
+--[[ MARKER SWITCH FUNCTION ]]
+function MSO1_SwitchPings_Switch(playerid)
+	
+	local count = 0
+	
+	if _switch ~= nil then
+		count = table.getn(_switch)
+	end
+	
+	if playerid == g_Player1 then
+		player = "g_Player1"
+	elseif playerid == g_Player3 then
+		player = "g_Player3"
+	end
+	
+	if count > 0 then
+		
+		for i = 1, count do
+			
+			if _switch[i].id ~= player then
+				
+				if _switch[i].be ~= nil then
+					Util_RemoveBeaconMarker(_switch[i].beid)
+				end
+				
+				if _switch[i].ping ~= nil then
+					Util_Ping_Stop(_switch[i].ping)
+				end
+				
+			elseif _switch[i].id == player then
+				
+				if _switch[i].be ~= nil then
+					_switch[i].beid = Util_CreateBeaconPosition_Blue(_switch[i].loc)
+				end
+				
+				if _switch[i].ping ~= nil then
+					Util_Ping_LoopingPos(_switch[i].ping, _switch[i].loc)
+				end
+				
+			else
+				
+			end
+			
+		end
+		
+	end
+
+end
+
+
+--[[ MARKER REMOVAL FUNCTIONS ]]
+--------------------------------------------------------
+--[[ Remove Ping ]]
+function MSO1_SwitchPings_RemovePing(ping)
+
+	local count = table.getn(_switch)
+	if count > 0 then
+		
+		for i = count, 1, -1 do
+			
+			if _switch[i].ping == ping then
+				
+				Util_Ping_Stop(ping)
+				table.remove(_switch, i)
+				
+				break
+			end
+			
+		end
+		
+	end
+
+end
+
+--[[ Remove Beacon ]]
+function MSO1_SwitchPings_RemoveBeacon(beacon)
+
+	local count = table.getn(_switch)
+	if count > 0 then
+		
+		for i = count, 1, -1 do
+			
+			if _switch[i].be == beacon then
+				
+				Util_RemoveBeaconMarker(_switch[i].beid)
+				table.remove(_switch, i)
+				
+				break
+			end
+			
+		end
+		
+	end
+
+end
+
+--[[ Remove Beacon AND Ping ]]
+function MSO1_SwitchPings_RemoveBoth(beacon, ping)
+
+	local count = table.getn(_switch)
+	if count > 0 then
+		
+		for i = count, 1, -1 do
+			
+			if _switch[i].be == beacon then
+				
+				Util_RemoveBeaconMarker(_switch[i].beid)
+				Util_Ping_Stop(ping)
+				table.remove(_switch, i)
+				
+				break
+			end
+			
+		end
+		
+	end
+
+end
+
+
+
+-------------------------------------------------
+--[[ AUTOSAVES ]]
+-------------------------------------------------
+
+function Rule_Autosave_MissionStart()
+	
+	if not Event_IsAnyRunning() then
+		Util_Autosave( "$800200" )
+		Rule_Remove(Rule_Autosave_MissionStart)
+	end
+
+end
+
+function Rule_Autosave_MissionTwist()
+	
+	if not Event_IsAnyRunning() then
+		Util_Autosave( "$800201" )
+		Rule_Remove(Rule_Autosave_MissionTwist)
+	end
+
+end
+
+function Rule_Autosave_MissionTwistBack()
+	
+	if not Event_IsAnyRunning() then
+		Util_Autosave( "$800202" )
+		Rule_Remove(Rule_Autosave_MissionTwistBack)
+	end
+
+end
+
+function Rule_Autosave_Outer_Gates_Breached()
+	
+	if not Event_IsAnyRunning() then
+		Util_Autosave( "$800203" )
+		Rule_Remove(Rule_Autosave_Outer_Gates_Breached)
+	end
+
+end
+
+
+function Rule_Autosave_Inner_Gates_Breached()
+	
+	if not Event_IsAnyRunning() then
+		Util_Autosave( "$800204" )
+		Rule_Remove(Rule_Autosave_Inner_Gates_Breached)
+	end
+
+end
+
+function Rule_Autosave_Inner_Sanctum_Breached()
+	
+	if not Event_IsAnyRunning() then
+		Util_Autosave( "$800205" )
+		Rule_Remove(Rule_Autosave_Inner_Sanctum_Breached)
+	end
+
+end
+
+
+function Rule_Autosave_Generators_Destroyed()
+	
+	if not Event_IsAnyRunning() then
+		Util_Autosave( "$800206" )
+		Rule_Remove(Rule_Autosave_Generators_Destroyed)
+	end
+
+end
+-------------------------------------------------
+--[[ INTEL EVENTS ]]
+-------------------------------------------------
+
+function Rule_IE_OpeningSpeech()
+
+	Util_StartIntel(EVENTS.IE_OpeningSpeech)
+	
+end
+
+
+function Rule_IE_Objective_Breach_Outer_Gate()
+
+	Util_StartIntel(EVENTS.IE_Objective_Breach_Outer_Gate)
+
+end
+
+function Rule_IE_Objective_Near_Sentinel_Warehouse()
+	
+	Rule_AddIntervalDelay(Rule_Objective_Control_Warehouse, 1, 4)
+	
+end
+
+function Rule_IE_Objective_Near_Armor_Dropzone()
+	
+	Rule_AddIntervalDelay(Rule_Objective_Control_Spaceport, 1, 1)
+	
+end
+
+function Rule_Objective_Breach_Inner_Gate_Complete()
+
+	Util_StartIntel(EVENTS.IE_Objective_Breach_Inner_Gate_Complete)
+
+end
+
+
+function Rule_Objective_Breach_Inner_Sanctum_Complete()
+
+	Util_StartIntel(EVENTS.IE_Objective_Breach_Inner_Sanctum_Complete)	
+
+end
+
+function Rule_Blood_Gate_Foul_Protection()
+
+	Util_StartIntel(EVENTS.IE_Blood_Gate_Foul_Protection)	
+
+end
+
+
+--[[Nis]]
+
+function Rule_Switch_Nis()
+
+	Util_StartNIS(EVENTS.NIS_Moment)	
+
+end
+
+function Rule_Switch_Back_Nis()
+
+	Util_StartNIS(EVENTS.NIS_Moment_Return)
+	Cmd_SetStance("sg_Chaos_Artillery", STANCE_StandGround)
+
+end
+
+
+function Rule_Delayed_Moment()
+
+	Util_StartNIS(EVENTS.NIS_Moment_Deux)
+
+end
+
+
+-------------------------------------------------
+--[[ Mini map pings]]
+-------------------------------------------------
+
+function Rule_Foothold_Ping()
+
+	MSO1_SwitchPings_Add(g_Player1, nil, "pg_Foothold1", "mkr_Landing_Foothold_ping1")
+	MSO1_SwitchPings_Add(g_Player1, nil, "pg_Foothold2", "mkr_Landing_Foothold_ping2")
+
+end
+
+function Rule_Stop_Foothold_Left_Ping()
+		
+	MSO1_SwitchPings_RemovePing("pg_Foothold1")
+	Objective_PingRemove(Objective_Secure_Area.title_id, g_ping_securearea1)
+	
+end
+
+function Rule_Stop_Foothold_Right_Ping()
+
+	MSO1_SwitchPings_RemovePing("pg_Foothold2")
+	Objective_PingRemove(Objective_Secure_Area.title_id, g_ping_securearea2)
+
+end
+ 
+
+function Rule_Gate_Outer_Ping()
+
+	MSO1_SwitchPings_Add(g_Player1, nil, "pg_Outer_Gate1", "mkr_Ping_Outer_Gate1")
+	MSO1_SwitchPings_Add(g_Player1, nil, "pg_Outer_Gate2", "mkr_Ping_Outer_Gate2")
+
+end
+
+function Rule_Stop_Gate_Outer_Ping()
+
+	MSO1_SwitchPings_RemovePing("pg_Outer_Gate1")
+	MSO1_SwitchPings_RemovePing("pg_Outer_Gate2")
+				
+end
+
+function Rule_Gate_Inner_ping()
+
+	MSO1_SwitchPings_Add(g_Player1, nil, "pg_Inner_Gate1", "mkr_Ping_Inner_Gate1")
+	MSO1_SwitchPings_Add(g_Player1, nil, "pg_Inner_Gate2", "mkr_Ping_Inner_Gate2")
+	
+end
+
+function Rule_Stop_Gate_Inner_ping()
+
+	MSO1_SwitchPings_RemovePing("pg_Inner_Gate1")
+	MSO1_SwitchPings_RemovePing("pg_Inner_Gate2")
+	
+end
+
+function Rule_Inner_Sanctum_Ping()
+
+	MSO1_SwitchPings_Add(g_Player1, nil, "pg_Inner_Sanctum1", "mkr_Ping_Inner_Sanctum1")
+	MSO1_SwitchPings_Add(g_Player1, nil, "pg_Inner_Sanctum2", "mkr_Ping_Inner_Sanctum2")
+	
+end
+
+function Rule_Stop_Inner_Sanctum_Ping()
+
+	MSO1_SwitchPings_RemovePing("pg_Inner_Sanctum1")
+	MSO1_SwitchPings_RemovePing("pg_Inner_Sanctum2")
+	
+end
+
+function Rule_Plasma_Ping()
+	
+	
+	MSO1_SwitchPings_Add(g_Player3, nil, "pg_Plasma1", "mkr_Ping_Generator1")
+	MSO1_SwitchPings_Add(g_Player3, nil, "pg_Plasma2", "mkr_Ping_Generator2")
+	MSO1_SwitchPings_Add(g_Player3, nil, "pg_Plasma3", "mkr_Ping_Generator3")
+	MSO1_SwitchPings_Add(g_Player3, nil, "pg_Plasma4", "mkr_Ping_Generator4")
+	
+	Rule_Add(Rule_Plasma1)
+	Rule_Add(Rule_Plasma2)
+	Rule_Add(Rule_Plasma3)
+	Rule_Add(Rule_Plasma4)
+
+end
+
+ 
+function Rule_Plasma1()
+
+	if EGroup_GetAvgHealth("eg_Plasma1") == 0 then
+		
+		--[[removing pings]]
+		MSO1_SwitchPings_RemovePing("pg_Plasma1")
+		Objective_PingRemove(Objective_Shut_Down_Defenses.title_id, g_ping_plasma1)
+
+		Player_AddResource(g_Player3, RT_Requisition, 500)
+		Player_AddResource(g_Player3, RT_Power, 500)
+		Sound_PlayStinger("stinger_completeobjective")
+		
+		Rule_Remove(Rule_Plasma1)
+		
+	end
+	
+end
+
+function Rule_Plasma2()
+
+	if EGroup_GetAvgHealth("eg_Plasma2") == 0 then
+	
+		--[[removing pings]]
+		MSO1_SwitchPings_RemovePing("pg_Plasma2")
+		Objective_PingRemove(Objective_Shut_Down_Defenses.title_id, g_ping_plasma2)
+		
+		Player_AddResource(g_Player3, RT_Requisition, 500)
+		Player_AddResource(g_Player3, RT_Power, 500)
+		Sound_PlayStinger("stinger_completeobjective")
+		
+		Rule_Remove(Rule_Plasma2)
+	
+	end
+	
+end
+
+function Rule_Plasma3()
+
+	if EGroup_GetAvgHealth("eg_Plasma3") == 0 then
+	
+		--[[removing pings]]
+		MSO1_SwitchPings_RemovePing("pg_Plasma3")
+		Objective_PingRemove(Objective_Shut_Down_Defenses.title_id, g_ping_plasma3)
+		
+		Player_AddResource(g_Player3, RT_Requisition, 500)
+		Player_AddResource(g_Player3, RT_Power, 500)
+		Sound_PlayStinger("stinger_completeobjective")
+		
+		Rule_Remove(Rule_Plasma3)
+	
+	end
+	
+end
+
+function Rule_Plasma4()
+
+	if EGroup_GetAvgHealth("eg_Plasma4") == 0 then
+	
+		--[[removing pings]]
+		MSO1_SwitchPings_RemovePing("pg_Plasma4")
+		Objective_PingRemove(Objective_Shut_Down_Defenses.title_id, g_ping_plasma4)
+		
+		Player_AddResource(g_Player3, RT_Requisition, 500)
+		Player_AddResource(g_Player3, RT_Power, 500)
+		Sound_PlayStinger("stinger_completeobjective")
+		
+		Rule_Remove(Rule_Plasma4)
+	
+	end
+	
+end
+
+
+
+
+
+
+
+-------------------------------------------------
+--[[ CHEATS ]]
+-------------------------------------------------
+--[[
+
+function	Rule_Cheat_Moment()
+
+	EGroup_SetAvgHealth("eg_Gate_Left2", 0.0)
+	EGroup_SetAvgHealth("eg_Gate_Left3", 0.0)
+	
+
+end
+
+
+function CheatClosing()
+
+	Rule_RemoveAll()
+	Util_StartNIS(EVENTS.NIS_Closing)
+
+end
+
+function CheatOpening()
+
+	Rule_RemoveAll()
+		Util_StartNIS( EVENTS.NIS_Opening ) 
+
+end
+
+function Rule_Switch_Cheat()
+
+	Rule_AddOneShot(Rule_Delayed_Moment, 1)
+	Rule_Remove(Rule_Switch_Cheat)
+
+end
+
+function Rule_Cheat_Text()
+
+	Rule_RemoveAll()
+	Util_StartNIS(EVENTS.IE_Objective_Breach_Inner_Gate_Complete)
+end
+
+
+
+function Rule_Cheat_Gate()
+
+	EGroup_SetAvgHealth("eg_Blood_Gate", 0)
+
+
+end
+
+function CheatReturn()
+
+	Rule_RemoveAll()
+	Util_StartNIS( EVENTS.NIS_Moment_Return ) 
+
+end]]
+
+function Coop_Boot()
+  Coop_DetectRace()
+  Coop_LateStubs()
+  Coop_Orig_OnGameSetup()
+  Coop_TeamFix()
+  Coop_RemapPlayers()
+  Coop_ApplyTeamMap()
+  Coop_RemoveAllyStarts()
+  Rule_AddOneShot(Coop_RemoveAllyStarts, 1.5)
+  Coop_SetupWin()
+  Coop_DespawnAIStarts()
+  Coop_DisableWinRules()
+  if OnInit ~= nil then
+    OnInit()
+  end
+  Rule_AddInterval(Coop_LeaderWatch, 1.0)
+end
+
+function OnGameSetup()
+  Coop_ApplyStubs()
+  Rule_AddOneShot(Coop_Boot, 0.05)
+end

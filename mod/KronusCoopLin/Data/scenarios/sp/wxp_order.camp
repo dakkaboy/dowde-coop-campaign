@@ -1,0 +1,89 @@
+-- Campaign
+
+Name = "$11268162" -- Forces of Order
+
+ModName = "KronusCoopWA"
+
+-- the name of the sub-folder in  /Movies/ where
+-- this campaign's briefing movies are retrieved from
+MissionVideoFolder = "DOWMissions"
+
+CampaignIntro =
+{
+   -- name of the movie to show the first time this campaign is played
+   -- it should be on the Movies folder
+   movie= "wxp_order",
+
+   -- the icon to show in the campaign, the file should be on Art\UI\Textures
+   icon = "wxp_movie_icon",
+   
+   -- localized text to be shown on the top left of the movie screen
+   description =  "$1099050",
+}
+
+Missions =
+{
+
+	{
+        name = "$11268163", -- 1- No Retreat
+		mission_file = "MSO1",
+		skiptonextmission = 0,
+		load_music = "loadingmusic/loop_mso1",
+		skip_briefing = 1,
+		load_screen_text_line1 = "$719062",
+		load_screen_text_line2 = "$719063"
+	},
+
+	{
+        name = "$11268164", -- 2 - Hold the Line!
+		mission_file = "MSO2",
+		skiptonextmission = 0,
+		load_music = "loadingmusic/loop_mso2",
+		skip_briefing = 1,
+		load_screen_text_line1 = "$719064",
+		load_screen_text_line2 = "$719065"
+	},
+
+	{
+        name = "$11268165", --3 - Between a Stone and an Axe
+		mission_file = "MSO3",
+		skiptonextmission = 0,
+		load_music = "loadingmusic/loop_mso3",
+		skip_briefing = 1,
+		load_screen_text_line1 = "$719066",
+		load_screen_text_line2 = "$719067"
+	},
+	
+	{
+        name = "$719013",
+		mission_file = "MSO4",
+		skiptonextmission = 0,
+		load_music = "loadingmusic/loop_mso4",
+		skip_briefing = 1,
+		load_screen_text_line1 = "$719068",
+		load_screen_text_line2 = "$719069"
+	},
+	
+	{
+        name = "$719014",
+		mission_file = "MSO5I",
+		skiptonextmission = 0,
+		load_music = "loadingmusic/loop_mso5i",
+		skip_briefing = 1,
+		load_screen_text_line1 = "$719070",
+		load_screen_text_line2 = "$719071",
+		last_mission = true,
+	},
+	
+	{
+        name = "$719015",
+		mission_file = "MSO5E",
+		skiptonextmission = 0,
+		load_music = "loadingmusic/loop_mso5e",
+		skip_briefing = 1,
+		load_screen_text_line1 = "$719072",
+		load_screen_text_line2 = "$719073",
+		last_mission = true,
+	},
+
+}

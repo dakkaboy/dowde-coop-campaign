@@ -1,0 +1,1224 @@
+-- -----------------------------------------------------------------
+-- Mission 1 - NISLets 
+--
+-- (c) 2003 Relic Entertainment
+-- -----------------------------------------------------------------
+
+
+EVENTS = {}
+--[[Source Objective]]----------------------------------------------------------------
+EVENTS.IE_Obj_Source_Create = function()
+--[[ Alright, it's time to hunt down the source of these Orks. They must have a base somewhere within the walls of this Imperial facility... But where?]]
+	Util_SetIE( true )
+	CTRL.Actor_PlaySpeech( ACT.Gabriel, 208003 )	
+	CTRL.WAIT()
+	Util_SetIE( false )
+end
+
+--[[Barracks Objective]]----------------------------------------------------------------
+EVENTS.IE_Obj_Barracks_Create = function()
+--[[ 	The first thing we need is a Barracks. That will allow us to call down more Space Marines]]
+	Util_SetIE( true )
+	CTRL.Actor_PlaySpeech( ACT.Gabriel, 208033 )	
+	CTRL.WAIT()
+	Util_SetIE( false )
+end
+EVENTS.IE_Obj_Barracks_Complete = function()
+--[[ 	Excellent, the Barracks is finished. Now you can requisition some more Marines]]
+	Util_SetIE( true )
+	CTRL.Actor_PlaySpeech( ACT.Gabriel, 208034 )	
+	CTRL.WAIT()
+	Util_SetIE( false )
+end
+
+
+--[[Armoury Objective]]----------------------------------------------------------------
+EVENTS.IE_Obj_Armoury_Create = function()
+--[[ 	If we are to defeat these Orks we will need to call in some special weapons. We must build an Armoury to get access to them.]]
+	Util_SetIE( true )
+	CTRL.Actor_PlaySpeech( ACT.Gabriel, 208038 )	
+	CTRL.WAIT()
+	Util_SetIE( false )
+end
+EVENTS.IE_Obj_Armoury_Complete = function()
+--[[ 	Excellent, the Armoury is operational. The Marines can now upgrade their standard Bolters to Flamers and Heavy Bolters]]
+	Util_SetIE( true )
+	CTRL.Actor_PlaySpeech( ACT.Gabriel, 208039 )	
+	CTRL.WAIT()
+	Util_SetIE( false )
+end
+
+
+--[[Generator Objective]]----------------------------------------------------------------
+EVENTS.IE_Obj_Generator_Create = function()
+--[[ We must not forget our Power needs. Building a Generator will supply us with the Power we need to keep our force going.]]
+	Util_SetIE( true )
+	CTRL.Actor_PlaySpeech( ACT.Gabriel, 208048 )	
+	CTRL.WAIT()
+	Util_SetIE( false )
+end
+EVENTS.IE_Obj_Generator_Complete = function()
+--[[ Generators will continue to produce Power at a constant rate. There is a limit of how many Generators can be built per Stronghold]]
+	Util_SetIE( true )
+	CTRL.Actor_PlaySpeech( ACT.Gabriel, 208049 )	
+	CTRL.WAIT()
+	Util_SetIE( false )
+end
+
+
+--[[Addon Objective]]----------------------------------------------------------------
+EVENTS.IE_Obj_Addon_Create = function()
+--[[ We will need more than Heavy Bolters to defeat these Orks. We must upgrade the HQ to gain access to the tools we will need to destroy this plague.]]
+	Util_SetIE( true )
+	CTRL.Actor_PlaySpeech( ACT.Gabriel, 208043 )	
+	CTRL.WAIT()
+	Util_SetIE( false )
+end
+EVENTS.IE_Obj_Addon_Complete = function()
+--[[ The Addon is complete! Sergeants will inspire your Marines to greater feats of heroism and Rocket Launchers will make short work of Ork Buildings.]]
+	Util_SetIE( true )
+	CTRL.Actor_PlaySpeech( ACT.Gabriel, 208044 )	
+	CTRL.WAIT()
+	Util_SetIE( false )
+end
+
+
+--[[Capture Point Objective]]----------------------------------------------------------------
+EVENTS.IE_Obj_Capture_Create = function()
+--[[ Removed and replaced this line
+We must capture that Strategic Point. Capturing points earns us Requisition and demonstrates our command of the battlefield.]]
+	Util_SetIE( true )
+	CTRL.Actor_PlaySpeech( ACT.Gabriel, 208113 )	
+	CTRL.WAIT()
+	Util_SetIE( false )
+end
+EVENTS.IE_Obj_Capture_Complete = function()
+--[[ Removed and replaced this line 
+Excellent! The point is ours! We must continue capturing points to ensure we have ample Requisition to supply our forces. ]]
+	Util_SetIE( true )
+	CTRL.Actor_PlaySpeech( ACT.Gabriel, 208114 )	
+	CTRL.WAIT()
+	Util_SetIE( false )
+end
+
+
+--[[Listening Post Objective]]----------------------------------------------------------------
+EVENTS.IE_Obj_LPost_Create = function()
+--[[ Now that the Strategic Point is ours, we must take steps to ensure that it stays ours. Get the Servitor to build a Listening Post on the point to defend it.]]
+	Util_SetIE( true )
+	CTRL.Actor_PlaySpeech( ACT.Gabriel, 208058 )	
+	CTRL.WAIT()
+	Util_SetIE( false )
+end
+EVENTS.IE_Obj_LPost_Complete = function()
+--[[ Excellent! The point is now protected from an Ork retalliation. We should continue to build Listening Posts on all our captured points.]]
+	Util_SetIE( true )
+	CTRL.Actor_PlaySpeech( ACT.Gabriel, 208059 )	
+	CTRL.WAIT()
+	Util_SetIE( false )
+end
+
+
+--[[No HQ Yet]]----------------------------------------------------------------------------
+EVENTS.IE_NoHq = function()
+--[[ What a glorious day for a battle! As our HQ, the Stronghold is being assembled as we speak, we should proceed with caution until it is finished.]]
+	Util_SetIE( true )
+	CTRL.Actor_PlaySpeech( ACT.Gabriel, 200202 )	
+	CTRL.WAIT()
+	Util_SetIE( false )
+end
+
+
+--[[Harassing ORks]]----------------------------------------------------------------------------
+EVENTS.IE_HarassWarning = function()
+--[[ We must capture that Strategic Point. Capturing points earns us Requisition and demonstrates our command of the battlefield.]]
+	Util_SetIE( true )
+	CTRL.Actor_PlaySpeech( ACT.Gabriel, 200008 )	
+	CTRL.WAIT()
+	Util_SetIE( false )
+end
+
+EVENTS.IE_HarassFlee = function()
+--[[ We must capture that Strategic Point. Capturing points earns us Requisition and demonstrates our command of the battlefield.]]
+	Util_SetIE( true )
+	CTRL.Actor_PlaySpeech( ACT.Gabriel, 200009 )	
+	CTRL.WAIT()
+	Util_SetIE( false )
+end
+
+
+--[[HQ is Done, Get to Building]]-------------------------------------------------------
+EVENTS.IE_BaseBuild = function()
+--[[Splendid! The Stronghold is complete. We must now set about establishing our base! ]]
+	Util_SetIE( true )
+	CTRL.Actor_PlaySpeech( ACT.Gabriel, 200200 )	
+	CTRL.WAIT()
+	Util_SetIE( false )
+end
+
+
+EVENTS.IE_Secure = function()
+--[[ 
+200110	Capture this strategic point, and do not allow the Orks to take it.  Once we control enough strategic points we will force the Orks out of this area.
+200112	We need to gain control of the battlefield by capturing a majority of the strategic locations on this part of the front.
+]]
+	Util_SetIE( true )
+	CTRL.Actor_PlaySpeech( ACT.Gabriel, 200110 )	
+	CTRL.WAIT()
+	
+	CTRL.Actor_PlaySpeech( ACT.Gabriel, 200112 )	
+	CTRL.WAIT()
+	Util_SetIE( false )
+
+end
+
+
+EVENTS.IE_GuardSave00 = function()
+--[[
+200115	Those Guardsmen look like they can use some assistance.
+200117	Our prayers have been answered! Here come the Space Marines!
+]]
+	Util_SetIE( true )
+	CTRL.Actor_PlaySpeech( ACT.Gabriel, 200115 )	
+	CTRL.WAIT()
+	
+	CTRL.Actor_PlaySpeech( ACT.Guardsmen, 200010 )	
+	CTRL.WAIT()
+	Util_SetIE( false )
+	
+end
+
+
+EVENTS.IE_Ambush = function()
+--[[
+200120	Look out! It's an ambush!
+]]
+	Util_SetIE( true )
+	CTRL.Actor_PlaySpeech( ACT.Gabriel, 200120 )	
+	CTRL.WAIT()
+	Util_SetIE( false )
+
+end
+
+
+EVENTS.IE_BaseDestroy = function()
+--[[
+200125	Look! An Ork encampment!
+200127	And look there... a break in the defensive wall!
+200129	We must destroy this Ork camp and any others these fowl creatures may have constructed
+]]
+	Util_SetIE( true )
+	CTRL.Actor_PlaySpeech( ACT.Gabriel, 200125 )	
+	CTRL.WAIT()
+
+	CTRL.Actor_PlaySpeech( ACT.Gabriel, 200127 )	
+	CTRL.WAIT()
+	
+	CTRL.Actor_PlaySpeech( ACT.Gabriel, 200129 )	
+	CTRL.WAIT()
+	Util_SetIE( false )
+
+end
+
+EVENTS.IE_CampClear = function()
+--[[200190	*PICKUP* Excellent! This Ork Camp has been destroyed. ]]
+	Util_SetIE( true )
+	CTRL.Actor_PlaySpeech( ACT.Gabriel, 200190 )	
+	CTRL.WAIT()
+	Util_SetIE( false )
+
+end
+
+EVENTS.IE_Victory = function()
+--[[
+200150	There, that's the last of them. Well done, Blood Ravens... Victory is ours! 
+]]
+	Util_SetIE( true )
+	CTRL.Actor_PlaySpeech( ACT.Gabriel, 200150 )	
+	CTRL.WAIT()
+	Util_SetIE( false )
+
+end
+
+--[[GUARD EXCLAMATIONS]]
+EVENTS.IE_GuardSaved1 = function()
+--[[
+Form Up men, there's work to be done
+]]
+	Util_SetIE( true )
+	CTRL.Actor_PlaySpeech( ACT.Guardsmen, 403870, "speech/single_player/guardsman/morale_restored")
+	CTRL.WAIT()
+	Util_SetIE( false )
+
+end
+EVENTS.IE_GuardSaved2 = function()
+--[[
+We are the imperial guard. It's time we started acting like it.
+]]
+	Util_SetIE( true )
+	CTRL.Actor_PlaySpeech( ACT.Guardsmen, 403871, "speech/single_player/guardsman/morale_restored")
+	CTRL.WAIT()
+	Util_SetIE( false )
+
+end
+EVENTS.IE_GuardSaved3 = function()
+--[[
+Re-Group
+]]
+	Util_SetIE( true )
+	CTRL.Actor_PlaySpeech( ACT.Guardsmen, 403872, "speech/single_player/guardsman/morale_restored")
+	CTRL.WAIT()
+	Util_SetIE( false )
+
+end
+EVENTS.IE_GuardJoin = function()
+--[[
+Reporting for Duty sire
+]]
+	Util_SetIE( true )
+	CTRL.Actor_PlaySpeech( ACT.Guardsmen, 403762, "speech/single_player/guardsman/Unit_complete")
+	CTRL.WAIT()
+	Util_SetIE( false )
+
+end
+------------------------------------------------------------------------------------------------------------------------
+--NIS SECTION
+------------------------------------------------------------------------------------------------------------------------
+--NIS OPENING
+-------------------------------------------
+EVENTS.NIS_Opening = function()
+	
+--	Util_SetIE( true )
+
+	--[[create all the sgroups I'm going to need to save the hassle later, maybe]]
+	SGroup_CreateIfNotFound("sg_nisAmarinecom")
+	SGroup_CreateIfNotFound("sg_nisAmarine2")
+	SGroup_CreateIfNotFound("sg_nisAmarine3")
+	SGroup_CreateIfNotFound("sg_nisAmarine")
+	SGroup_CreateIfNotFound("sg_baseservitor")
+
+	Util_NIS_ToggleModifierEventsForAllPlayers(false)
+
+	CTRL.W40k_Letterbox( true, 0 )	
+--	W40k_UnlockInputOnLetterBox()
+	CTRL.WAIT()
+	
+	--Util_MissionTitle("Mission Title")
+	Util_MissionTitle("$200001")
+	
+	CTRL.Event_Delay(1.5)
+	CTRL.WAIT()
+
+	CTRL.Event_Delay(2.25)
+		CTRL.SUB()
+			
+			CTRL.Event_Delay(2)
+			Util_CreateSquadsAtMarkerEx(g_Player2, "sg_orkrun1", "ork_squad_slugga", "mkr_orkrun1", 1, 2)
+			Util_CreateSquadsAtMarkerEx(g_Player2, "sg_orkrun2", "ork_squad_slugga", "mkr_orkrun2", 1, 3)
+			
+			Anim_EnableInfantryOffset(SGroup_FromName("sg_orkrun1"), false)
+			Anim_EnableInfantryOffset(SGroup_FromName("sg_orkrun1"), false)
+			
+			CTRL.WAIT()
+			
+			CTRL.Event_Delay(0.25)
+			Cmd_MoveToMarker("sg_orkrun1", "mkr_orkrun1_end")
+			Cmd_MoveToMarker("sg_orkrun2", "mkr_orkrun2_end")
+			CTRL.WAIT()
+			
+		CTRL.END()
+	CTRL.WAIT()
+	
+--	Sound_Play("/Speech/Races/Orks/Shared/Combat/$405234")
+	CTRL.Event_Delay(4.25)
+		CPath_Start("canim_nisA_orkrun", "start", "end")
+	CTRL.WAIT()
+	
+	CTRL.Event_Delay(0.75)
+		Fade_Start(.5, false)
+	CTRL.WAIT()
+	
+--	Sound_Play("/Speech/Races/Orks/Shared/Combat/$405235")
+	CPath_CutToPath("canim_nisA_orkrun2", "start", "end")
+	
+	CTRL.Event_Delay(3.75)
+		Fade_Start(0.5, true)
+	CTRL.WAIT()
+	
+	CTRL.Event_Delay(0.75)
+		Fade_Start(0.5, false)
+	CTRL.WAIT()
+	
+	CTRL.Event_Delay(0.5)
+		CPath_CutToPoint( "canim_nisAopening_pan", "start")
+	CTRL.WAIT()
+	
+-----------------------------------------------------------------------------------------------------------------------
+--[[  HERE COMES THE MAJOR COMBAT ]]
+-----------------------------------------------------------------------------------------------------------------------
+
+	CTRL.Event_Delay(.5)
+		
+--		EGroup_DeSpawn("eg_deadorks")
+		
+		t_nisAguardmkr = {"mkr_nisA_CC3", "mkr_nisA_CC2", "mkr_nisA_CC1", "mkr_nisA_guard1", "mkr_nisA_guard2"}
+		for i = 1, table.getn(t_nisAguardmkr) do
+			local sgroupID = Util_CreateSquadsAtMarkerEx(g_Player3, "sg_nisAguard"..i, "guard_squad_soldier", t_nisAguardmkr[i], 1, 7)
+			SGroup_AddGroup(SGroup_CreateIfNotFound("sg_nisAguard"), sgroupID)
+			Cmd_SetStance("sg_nisAguard", STANCE_Attack)
+--~ 			Cmd_SetMeleeStance("sg_nisAguard", MSTANCE_Versatile)
+		end
+		Modifier_SGroup_FX_Enable(SGroup_FromName("sg_nisAguard"), "cover_event_modifier", 0 ) 
+		--[[SGroup_SetHealthInvulnerable("sg_nisAguard", 1)]]
+		
+		Util_CreateSquadsAtMarkerEx(g_Player3, "sg_nisAguardcoward", "guard_squad_soldier_coward", "nkr_nisA_coward", 1, 2)
+		SGroup_SetHealthInvulnerable("sg_nisAguardcoward", true)
+		Cmd_SetStance("sg_nisAguardcoward", STANCE_StandGround)
+		Modifier_SGroup_FX_Enable(SGroup_FromName("sg_nisAguardcoward"), "cover_event_modifier", 0 ) 
+		
+		t_nisAorkmkr = {"mkr_nisA_CC3", "mkr_nisA_CC2", "mkr_nisA_CC1", "mkr_nisA_guard1", "mkr_nisA_guard2"}
+		for i = 1, table.getn(t_nisAorkmkr) do
+			local sgroupID = Util_CreateSquadsAtMarkerEx(g_Player2, "sg_nisAork"..i, "ork_squad_slugga", t_nisAorkmkr[i]--[["mkr_nisA_orkstart"]], 1, 7)
+			SGroup_AddGroup(SGroup_CreateIfNotFound("sg_nisAork"), sgroupID)
+			Cmd_SetStance("sg_nisAork", STANCE_Hold)
+--~ 			Cmd_SetMeleeStance("sg_nisAork", MSTANCE_Versatile)
+		end
+		--[[SGroup_SetHealthInvulnerable("sg_nisAork", 1)]]
+		
+		Util_CreateSquadsAtMarker(g_Player3, "sg_nisAguardcom", "guard_squad_colonel", "mkr_nisA_command", 1)
+		Anim_EnableInfantryOffset(SGroup_FromName("sg_nisAguardcom"), false)
+		Modifier_SGroup_FX_Enable(SGroup_FromName("sg_nisAguardcom"), "cover_event_modifier", 0 ) 
+		
+		if SGroup_CountSpawned(SGroup_FromName("sg_nisAguardcom")) > 0 then
+			g_manim_nisA_guardcom = 1
+			SPath_Start("manim_nisA_guardcom", "start", "end", SGroup_FromName("sg_nisAguardcom"))
+		end
+		
+		SGroup_SetHealthInvulnerable("sg_nisAguardcom", true)
+		Cmd_SetStance("sg_nisAguardcom", STANCE_StandGround)
+		SGroup_FaceMarker("sg_nisAguardcom", "mkr_nisA_orkstart")
+		
+		for i = 1, table.getn(t_nisAorkmkr) do
+			Cmd_AttackSGroup("sg_nisAork"..i, "sg_nisAguard"..i)
+		end
+		
+		Anim_EnableInfantryOffset(SGroup_FromName("sg_orkrun1"), true)
+		Anim_EnableInfantryOffset(SGroup_FromName("sg_orkrun1"), true)
+		
+		SGroup_DestroyAllSquads("sg_orkrun1")
+		SGroup_DestroyAllSquads("sg_orkrun2")
+		EGroup_DeSpawn("eg_orkrunfx")
+		
+	CTRL.WAIT()
+	
+	CTRL.Event_Delay(14)
+		
+		if g_manim_nisA_guardcom == 1 then
+			SPath_Finish("manim_nisA_guardcom")
+		end
+		
+		Cmd_StopSquads("sg_nisAguardcom")		
+		Cmd_SetStance("sg_nisAguardcom", STANCE_CeaseFire)
+		SGroup_FaceMarker("sg_nisAguardcom", "mkr_nisA_FCdrop")
+		
+	CTRL.CPath_CutToPath( "canim_nisAopening_pan", "start", "end" )
+		
+		Fade_Start(1, true)
+		
+	CTRL.WAIT()
+	
+	--[[call in more guard to reinforce the lines]]
+	for i = 1, table.getn(t_nisAguardmkr) do
+		local sgroupID = Util_CreateSquadsAtMarkerEx(g_Player3, "sg_nisAguard"..i, "guard_squad_soldier", t_nisAguardmkr[i], 1, 2)
+		SGroup_AddGroup(SGroup_CreateIfNotFound("sg_nisAguard"), sgroupID)
+		Cmd_SetStance("sg_nisAguard", STANCE_Attack)
+		Cmd_SetMeleeStance("sg_nisAguard", MSTANCE_Assault)
+	end
+	
+		SGroup_FaceMarker("sg_nisAguardcom", "mkr_nisA_FCdrop")		
+	
+	Actor_SetFromSGroup( ACT.Brom, "sg_nisAguardcom" )
+	--201002	HOLD THE LINE!  IN THE NAME OF THE EMPEROR YOU WILL NOT FALTER!!!
+	CTRL.Actor_PlaySpeech( ACT.Brom, 201002 )
+		
+		Cmd_SetStance("sg_nisAork", STANCE_StandGround)
+		
+		CPath_CutToPath( "canim_nisA_closeup1A", "start", "end" )
+			
+	CTRL.WAIT()
+	Actor_Clear( ACT.Brom )
+
+	Cmd_SetStance("sg_nisAguardcom", STANCE_StandGround)
+
+	CTRL.CPath_CutToPath( "canim_nisA_pan1", "start", "end" )	
+		
+		Cmd_SetStance("sg_nisAork", STANCE_Hold)
+		
+		CTRL.SUB()
+			
+			CTRL.Event_Delay(2)
+			CTRL.WAIT()
+			
+--[[			--[[In the name of the Emperor you will hold]]
+			CTRL.Actor_PlaySpeech( ACT.Brom, 401431, "speech/single_player/colonel_brom/combat" ) 
+			CTRL.WAIT()
+	]]		
+		CTRL.END()
+		
+	CTRL.WAIT()
+	
+	CTRL.Event_Delay(0.5)
+	CTRL.WAIT()
+-----------------------------------------------------------------------------------------------------------------------
+--[[ GUARDSMEN ARE RUNNING ]]-------------------------------------------------------------------
+-----------------------------------------------------------------------------------------------------------------------
+
+	CTRL.CPath_CutToPath( "canim_nisA_cowards1", "start", "end" )
+		
+		Cmd_SetStance("sg_nisAork", STANCE_StandGround)
+		
+		CTRL.SUB()
+			
+			
+			for i = 1, table.getn(t_nisAguardmkr) do
+					local sgroupID = Util_CreateSquadsAtMarkerEx(g_Player3, "sg_nisAguard"..i, "guard_squad_soldier", t_nisAguardmkr[i], 1, 2)
+					SGroup_AddGroup(SGroup_CreateIfNotFound("sg_nisAguard"), sgroupID)
+					Cmd_SetStance("sg_nisAguard", STANCE_Attack)
+					Cmd_SetMeleeStance("sg_nisAguard", MSTANCE_Assault)
+			end
+			
+--~ 				SGroup_SetAvgMorale("sg_nisAguardcoward", 0.0)
+				Cmd_SetMeleeStance("sg_nisAguardcom", MSTANCE_Ranged)
+				Cmd_SetStance("sg_nisAguardcom", STANCE_StandGround )
+				Cmd_MoveToMarker("sg_nisAguardcoward", "mkr_nisA_civ")			
+				SGroup_SetPlayerOwner("sg_nisAguardcoward", g_Player2)
+				
+			--[[We can't Hold]]
+			CTRL.Actor_PlaySpeech( ACT.Guardsmen, 403863, "speech/single_player/guardsman/morale")
+				
+				SGroup_SetHealthInvulnerable("sg_nisAguardcoward", false)
+				SGroup_FaceSGroup("sg_nisAguardcom", "sg_nisAguardcoward")
+				
+				Cmd_AttackSGroup("sg_nisAguardcom", "sg_nisAguardcoward")
+				
+			CTRL.WAIT()
+				
+			--[[Run for your lives]]
+			CTRL.Actor_PlaySpeech( ACT.Guardsmen, 403862, "speech/single_player/guardsman/morale" )
+				
+				Cmd_AttackSGroup("sg_nisAguardcom", "sg_nisAguardcoward")
+				SGroup_SetAvgHealth("sg_nisAguardcoward", 0.1)
+				
+			CTRL.WAIT()
+			
+			--[[BROM CALLS THE WEINERS COWARDS]]
+--			Actor_SetFromSGroup( ACT.Brom, "sg_nisAguardcom" )
+			--201004	Cowards.
+			CTRL.Actor_PlaySpeech( ACT.Brom, 201004 )
+				
+				Cmd_MoveToMarker("sg_nisAguardcoward", "mkr_nisA_civ")
+				SGroup_SetAvgHealth("sg_nisAguardcoward", 0.01)
+			CTRL.WAIT()
+--			Actor_Clear(ACT.Brom)
+			
+			
+			CTRL.Event_Delay(1)
+			CTRL.WAIT()
+			
+			
+			
+		CTRL.END()
+		
+	CTRL.WAIT()
+	
+--[[ RALLY THE MEN ]]------------------------------------------------------------------------------------
+		EGroup_DeSpawn("eg_nisAfx")
+		CPath_CutToPath( "canim_nisA_closeup2", "start", "end" )
+		
+--		Cmd_MoveToMarker("sg_nisAguardcom", "mkr_nisA_command")
+	
+	SGroup_FaceMarker("sg_nisAguardcom", "mkr_nisA_FCdrop")		
+	Actor_SetFromSGroup( ACT.Brom, "sg_nisAguardcom" )
+	--[[	You will fight, or you will die.]]
+	CTRL.Actor_PlaySpeech( ACT.Brom, 201006 )
+		
+		Cmd_MoveToMarker("sg_nisAguardcom", "mkr_nisA_command")		
+		Cmd_SetStance("sg_nisAguardcom", STANCE_CeaseFire)
+		
+	CTRL.WAIT()
+	
+	CTRL.Event_Delay(2)
+	CTRL.WAIT()
+	
+--[[ MARINES ARRIVE ]]------------------------------------------------------------------------------------
+--	CTRL.CPath_CutToPath( "canim_nisA_landing", "start", "end" )
+	
+	CTRL.Event_Delay(7)
+		
+		SGroup_FaceMarker("sg_nisAguardcom", "mkr_nisA_FCdrop")
+		Sound_PlayStinger("stinger_motif_forcecommander")
+		
+		CTRL.SUB()
+			
+			--[[ Drop podding in the marines and the force commander in a staggered procession]]
+--[[			CTRL.Event_Delay(1)
+				local sgroupID = Util_CreateSquadsAndDropPodIn(g_Player1, "sg_nisAmarine1", "space_marine_squad_tactical", Marker_GetPosition(Marker_FromName("mkr_nisA_CC3", "basic_marker")), 1, 8)
+				SGroup_AddGroup(SGroup_CreateIfNotFound("sg_nisAmarine"), sgroupID)
+			CTRL.WAIT()
+]]			CTRL.Event_Delay(0.75)
+				local sgroupID = Util_CreateSquadsAndDropPodIn(g_Player1, "sg_nisAmarine2", "space_marine_squad_tactical", Marker_GetPosition(Marker_FromName("mkr_nisA_guard2", "basic_marker")), 1, 8)
+				SGroup_AddGroup(SGroup_CreateIfNotFound("sg_nisAmarine"), sgroupID)
+			CTRL.WAIT()
+			CTRL.Event_Delay(0.75)
+				local sgroupID = Util_CreateSquadsAndDropPodIn(g_Player1, "sg_nisAmarinecom", "space_marine_squad_force_commander", Marker_GetPosition(Marker_FromName("mkr_nisA_FCdrop", "basic_marker")), 1, 1)
+				--[[SGroup_AddGroup(SGroup_CreateIfNotFound("sg_nisAmarine"), sgroupID)]]
+--~ 				Cmd_SetMeleeStance("sg_nisAmarinecom", MSTANCE_StandGround)
+				Anim_EnableInfantryOffset(SGroup_FromName("sg_nisAmarinecom"), false)
+			CTRL.WAIT()
+			CTRL.Event_Delay(0.75)
+				local sgroupID = Util_CreateSquadsAndDropPodIn(g_Player1, "sg_nisAmarine3", "space_marine_squad_tactical", Marker_GetPosition(Marker_FromName("mkr_nisA_guard2", "basic_marker")), 1, 8)
+				SGroup_AddGroup(SGroup_CreateIfNotFound("sg_nisAmarine"), sgroupID)
+			CTRL.WAIT()
+			
+			CTRL.Event_Delay(2)
+				Cmd_MoveToMarker("sg_nisAmarinecom", "mkr_nisA_FChere")
+			CTRL.WAIT()	
+			
+			CTRL.Event_Delay(2)
+				Cmd_MoveToMarker("sg_nisAmarinecom", "mkr_nisA_FChere")
+			CTRL.WAIT()	
+			
+			CTRL.Event_Delay(3)
+				Cmd_MoveToMarker("sg_nisAmarinecom", "mkr_nisA_FChere")
+			CTRL.WAIT()	
+			
+			--[[set the marines and the orks]]
+			Cmd_SetStance("sg_nisAmarine", STANCE_Attack)
+			SGroup_SetHealthInvulnerable("sg_nisAmarine", true)
+			
+			--[[set the commanders]]
+			Cmd_SetStance("sg_nisAguardcom", STANCE_CeaseFire)
+			Cmd_AttackMoveMarker("sg_nisAguardcom", "mkr_nisA_CC2")
+			Cmd_MoveToMarker("sg_nisAguardcom", "mkr_nisA_command")
+--~ 			Cmd_SetMeleeStance("sg_nisAmarinecom", MSTANCE_Versatile)
+			Cmd_SetStance("sg_nisAmarinecom", STANCE_Hold)
+			
+			if SGroup_CountSpawned(SGroup_FromName("sg_nisAmarinecom")) > 0 then
+				SPath_StartEx("manim_nisA_forcecom", "start", "end", SGroup_FromName("sg_nisAmarinecom"), .8, false)
+				g_manim_nisA_forcecom = 1
+			end
+			
+		CTRL.END()
+		
+	CTRL.WAIT()
+	
+	--[[ORK GROUP]]
+	Cmd_SetStance("sg_nisAork", STANCE_Hold)
+	Cmd_SetMeleeStance("sg_nisAork", MSTANCE_Assault)
+	Cmd_AttackMoveMarker("sg_nisAork1", "mkr_nisA_guard2")
+	Cmd_AttackMoveMarker("sg_nisAork4", "mkr_nisA_guard2")
+	Cmd_AttackMoveMarker("sg_nisAork5", "mkr_nisA_guard2")
+	
+	--[[GUARDSMEN ]]
+	SGroup_DestroyAllSquads("sg_nisAguard")
+	
+	--[[COMMANDER GROUP ]]	
+--~ 	Cmd_SetMeleeStance("sg_nisAmarinecom", MSTANCE_Versatile)
+	Cmd_SetStance("sg_nisAmarinecom", STANCE_StandGround)
+--	Cmd_AttackMoveMarker("sg_nisAmarinecom", "mkr_nisA_CC2")
+	Cmd_AttackSGroup("sg_nisAork2", "sg_nisAmarinecom")
+	Cmd_AttackSGroup("sg_nisAork3", "sg_nisAmarinecom")
+	
+	SGroup_SetAvgHealth("sg_nisAork2", 0.01)
+	SGroup_SetAvgHealth("sg_nisAork3", 0.01)
+	
+	Util_CreateSquadsAtMarkerEx(g_Player2, "sg_nisAork", "ork_squad_slugga", "mkr_nisA_CC2", 1, 5)
+	CTRL.Event_Delay(7)
+		CPath_CutToPath( "canim_nisA_closeup3v2", "start", "end" )
+		
+		Cmd_SetStance("sg_nisAork", STANCE_Attack)
+		
+	--[[delay on FC]]
+	CTRL.Event_Delay(1)
+		if g_manim_nisA_forcecom == 1 then
+			SPath_Finish("manim_nisA_forcecom")
+		end
+		
+		SPath_StartEx("manim_nisA_guardcom", "start", "end", SGroup_FromName("sg_nisAguardcom"), .7, true)
+		
+		SGroup_DestroyAllSquads("sg_nisAork1")
+		SGroup_DestroyAllSquads("sg_nisAork4")
+		SGroup_DestroyAllSquads("sg_nisAork5")
+		
+		Cmd_SetStance("sg_nisAmarine3", STANCE_StandGround)
+		Cmd_SetStance("sg_nisAmarine2", STANCE_StandGround)
+		Cmd_SetMeleeStance("sg_nisAmarine2", MSTANCE_Ranged)
+		Cmd_SetMeleeStance("sg_nisAmarine3", MSTANCE_Ranged)
+		
+		Util_CreateSquadsAtMarkerEx(g_Player2, "sg_nisA_orkgrinder1", "ork_squad_slugga", "mkr_nisA_orkgrinder1", 2, 8)
+		Cmd_SetStance("sg_nisA_orkgrinder1", STANCE_StandGround)
+		Util_CreateSquadsAtMarkerEx(g_Player2, "sg_nisA_orkgrinder2", "ork_squad_slugga", "mkr_nisA_orkgrinder2", 2, 7)
+		Cmd_SetStance("sg_nisA_orkgrinder2", STANCE_StandGround)
+		
+		Cmd_MoveToMarker("sg_nisAmarine3", "mkr_nisA_guard2")
+		Cmd_MoveToMarker("sg_nisAmarine2", "mkr_nisA_CC3")
+		
+--		SPath_Start("manim_nisA_marine1", "start", "end", SGroup_FromName("sg_nisAmarine2"))
+--		SPath_Start("manim_nisA_marine2", "start", "end", SGroup_FromName("sg_nisAmarine3"))
+		
+	CTRL.WAIT()
+	
+--		SPath_Finish("manim_nisA_marine1")
+--		SPath_Finish("manim_nisA_marine2")	
+
+	CTRL.Event_Delay(1)
+--		EGroup_DeSpawn("eg_nisAfx")
+		CPath_CutToPoint( "canim_nisA_marineline", "start")		
+		
+		Cmd_AttackSGroup("sg_nisAmarine3", "sg_nisA_orkgrinder1")
+		Cmd_AttackSGroup("sg_nisAmarine2", "sg_nisA_orkgrinder2")
+		
+		Cmd_SetStance("sg_nisAmarine2", STANCE_Hold)
+		Cmd_SetStance("sg_nisAmarine3", STANCE_Hold)
+		
+		Util_CreateSquadsAtMarkerEx(g_Player3, "sg_nisAguard", "guard_squad_soldier", "mkr_nisA_CC2", 1, 4)
+		Util_CreateSquadsAtMarkerEx(g_Player3, "sg_nisAguard", "guard_squad_soldier", "mkr_nisA_CC2", 1, 3)
+		Cmd_SetStance("sg_nisAguard", STANCE_StandGround)
+		
+		if SGroup_IsEmpty("sg_nisAork2") == false then
+			SGroup_DestroyAllSquads("sg_nisAork2")
+		end
+		if SGroup_IsEmpty("sg_nisAork3") == false then
+			SGroup_DestroyAllSquads("sg_nisAork3")
+		end
+		if SGroup_IsEmpty("sg_nisAork") == false then
+			SGroup_DestroyAllSquads("sg_nisAork")
+		end
+		Cmd_StopSquads("sg_nisAmarinecom")
+		Cmd_SetStance("sg_nisAmarinecom", STANCE_CeaseFire)
+		Cmd_MoveToMarker("sg_nisAmarinecom", "mkr_nisA_CC2")
+		
+		Cmd_AttackMoveMarker("sg_nisA_orkgrinder1", "mkr_nisA_guard2")
+		Cmd_SetStance("sg_nisA_orkgrinder1", STANCE_Attack)
+		Cmd_AttackMoveMarker("sg_nisA_orkgrinder2", "mkr_nisA_CC3")
+		Cmd_SetStance("sg_nisA_orkgrinder2", STANCE_Attack)
+		
+		SGroup_SetAvgHealth("sg_nisA_orkgrinder1", 0.1)
+		SGroup_SetAvgHealth("sg_nisA_orkgrinder2", 0.18)
+		
+	CTRL.WAIT()
+	
+	CTRL.CPath_CutToPath( "canim_nisA_marineline", "start", "end" )
+		if SGroup_IsEmpty("sg_nisAork2") == false then
+			SGroup_DestroyAllSquads("sg_nisAork2")
+		end
+		if SGroup_IsEmpty("sg_nisAork3") == false then
+			SGroup_DestroyAllSquads("sg_nisAork3")
+		end
+		Cmd_StopSquads("sg_nisAmarinecom")
+		Cmd_SetStance("sg_nisAmarinecom", STANCE_CeaseFire)
+		Cmd_MoveToMarker("sg_nisAmarinecom", "mkr_nisA_CC2")
+		Cmd_MoveToMarker("sg_nisAguard", "mkr_nisA_CC1")
+		if SGroup_CountSpawned(SGroup_FromName("sg_nisAmarinecom")) > 0 then
+			SPath_StartEx("manim_NIS_meetbrom", "start", "start", SGroup_FromName("sg_nisAmarinecom"), .75, true )
+		end
+	CTRL.WAIT()
+		Cmd_MoveToMarker("sg_nisAmarinecom", "mkr_nisA_CC2")
+		Cmd_MoveToMarker("sg_nisAguard", "mkr_nisA_CC1")
+	
+	CTRL.Event_Delay(1.5)
+		Cmd_MoveToMarker("sg_nisAmarinecom", "mkr_nisA_CC2")
+		Cmd_MoveToMarker("sg_nisAguard", "mkr_nisA_CC1")
+	CTRL.WAIT()
+
+	
+-------------------------------------------------------------------------------------------------------------------------------
+--[[   GABRIEL RUNS TO BROM    ]]
+-------------------------------------------------------------------------------------------------------------------------------
+	if SGroup_CountSpawned(SGroup_FromName("sg_nisAmarinecom")) > 0 then
+		CTRL.SPath_StartEx("manim_NIS_meetbrom", "start", "end", SGroup_FromName("sg_nisAmarinecom"), .75, true )
+	else
+		CTRL.Event_Delay(1)
+	end
+		CTRL.SUB()
+			
+			CTRL.Event_Delay(.25)
+			CTRL.WAIT()
+			
+			--[[	I am Captain Gabriel Angelos, of the Blood Ravens 3rd Company.  Status!]]
+			CTRL.Actor_PlaySpeech( ACT.Gabriel, 201008 )	
+				
+				--Cmd_MoveToMarker("sg_nisAguardcom", "mkr_nisA_command")
+				
+				
+				SPath_StartEx("manim_nisA_guardcom2", "start", "end", SGroup_FromName("sg_nisAguardcom"), .75, true)
+				
+				if not SGroup_IsEmpty("sg_nisAork") then
+					SGroup_SetAvgHealth("sg_nisAork", 0.05)
+				end
+				
+				CPath_CutToPath( "canim_nisA_closeup4", "start", "end" )
+				--Cmd_MoveToSGroup("sg_nisAmarinecom", "sg_nisAguardcom")
+				
+				SGroup_DestroyAllSquads("sg_nisA_orkgrinder1")
+				SGroup_DestroyAllSquads("sg_nisA_orkgrinder2")
+				
+				Cmd_SetStance("sg_nisAmarinecom", STANCE_CeaseFire)
+				Cmd_SetStance("sg_nisAguardcom", STANCE_CeaseFire)
+				
+			CTRL.WAIT()
+			
+			
+			--[[	My Lord, forgive me. We have done all we can to stop the Orks, but we have failed. My men’s lives are yours.]]
+			CTRL.Actor_PlaySpeech( ACT.Brom, 201010 )
+				
+				SGroup_FaceEachOther("sg_nisAguardcom", "sg_nisAmarinecom")
+				
+				CPath_CutToPath( "canim_nisA_closeup6", "start", "end" )
+				Cmd_MoveToMarker("sg_nisAguard", "mkr_nisA_civ")
+				
+			CTRL.WAIT()
+		CTRL.END()
+	CTRL.WAIT()
+	
+--	SPath_Finish("manim_NIS_meetbrom")
+	Actor_SetFromSGroup( ACT.Gabriel, "sg_nisAmarinecom" )
+	--[[You stood your ground in the face of the Emperor’s foes; you have done your duty.  If your men have failed you I’ll leave their judgment in your hands.]]
+	CTRL.Actor_PlaySpeech( ACT.Gabriel, 201012 )
+		
+		SGroup_FaceEachOther("sg_nisAguardcom", "sg_nisAmarinecom")
+		
+		if not SGroup_IsEmpty("sg_nisAork") then
+			SGroup_DestroyAllSquads("sg_nisAork")
+		end
+	CTRL.CPath_CutToPath( "canim_nisA_closeup5", "start", "end" )
+		
+	CTRL.WAIT()
+	
+	Cmd_MoveToMarker("sg_nisAmarine3", "mkr_nisA_CC2")
+	
+	CPath_CutToPath( "canim_nisA_closeup7", "start", "end")
+	
+	--[[	Thank you, My Lord.]]
+	CTRL.Actor_PlaySpeech( ACT.Brom, 201014 )	
+		
+--		CPath_CutToPoint( "canim_nisA_closeup6", "start")
+		
+	CTRL.WAIT()
+	
+	if not SGroup_IsEmpty("sg_nisAork") then
+		SGroup_SetAvgHealth("sg_nisAork", 0.0)
+	end
+	
+	--[[	I am not here for your thanks.  This port must be held if we are to maintain troops and supply lines to the planet surface.  That is why we are here.  Now, what of the wounded and the civilians?]]
+	CTRL.Actor_PlaySpeech( ACT.Gabriel, 201016 )	
+		
+		CTRL.SUB()
+			
+			CTRL.Event_Delay(4)
+				
+--				CPath_CutToPoint( "canim_nisA_closeup5", "start")
+				Cmd_MoveToMarker("sg_nisAguard", "mkr_nisA_civ")
+				SGroup_FaceSGroup("sg_nisAmarinecom", "sg_nisAmarine")
+				
+			CTRL.WAIT()
+			
+			Cmd_MoveToMarker("sg_nisAmarine2", "mkr_nisA_FCdrop")
+
+		CTRL.END()
+		
+	CTRL.WAIT()
+	
+--	CPath_CutToPoint( "canim_nisA_closeup6", "end")
+	--201018	Stranded. We have few ships.
+	CTRL.Actor_PlaySpeech( ACT.Brom, 201018 )	
+	CTRL.WAIT()
+	
+--	CPath_CutToPoint( "canim_nisA_closeup5", "start")
+	--201020	Then you shall have more.
+	CTRL.Actor_PlaySpeech( ACT.Gabriel, 201020 )	
+	CTRL.WAIT()
+	
+	--201022	All Blood Raven flights, execute protocol 23 and initiate civilian evacuation. We will dispatch the ground forces. 
+	CTRL.Actor_PlaySpeech( ACT.Gabriel, 201022 )	
+		
+--		CPath_CutToPath( "canim_nisA_closeup5", "start", "end")
+		
+	CTRL.WAIT()
+	
+	--201024	Acknowledged, Captain.
+	CTRL.Actor_PlaySpeech( ACT.TacticalMarine, 405760, "Speech/Races/Space_Marines/Shared/Selection" )	
+--[[		local sgroupID = Util_CreateSquadsAtPosition(g_Player1, "sg_nisAthunder", "space_marine_squad_thunderhawk", Util_ScarPos(0,0), 1)
+		SPath_Start("manim_nisAthunderland", "start", "mid", sgroupID)
+		Camera_FocusOnTargetSGroup(SGroup_FromName("sg_nisAthunder"), -1)]]
+	CTRL.WAIT()
+	
+--	CPath_CutToPoint( "canim_nisA_closeup6", "end")
+	--201026	Ground forces, My Lord?  But the Orks have retreated.
+	CTRL.Actor_PlaySpeech( ACT.Brom, 201026 )	
+		Util_CreateSquadsAndDropPodIn(g_Player4, "sg_baseservitor", "space_marine_squad_servitor", Marker_GetPosition(Marker_FromName("mkr_marineservitor", "basic_marker")), 2, 1)
+	CTRL.WAIT()
+
+	CTRL.Event_Delay(1)
+	CTRL.WAIT()
+	
+	CTRL.CPath_CutToPath( "canim_nisA_pan5", "start", "end")
+		
+	--201028	You must know your enemy to defeat them, Colonel.  Orks only retreat to regroup.  They’ll keep coming until you, or they, are dead.
+	CTRL.Actor_PlaySpeech( ACT.Gabriel, 201028 )
+		
+		CTRL.SUB()
+			
+			CTRL.Event_Delay(3)
+			CTRL.WAIT()
+			
+			CTRL.Event_Delay(1)
+				Cmd_ConstructBlueprintMarker("sg_baseservitor", "space_marine_hq", "mkr_marinehq")
+			CTRL.WAIT()
+		
+		CTRL.END()
+		
+--		SPath_Start("manim_nisAthunderland", "mid", "end", SGroup_FromName("sg_nisAthunder"))
+	CTRL.WAIT()
+	
+	Actor_Clear( ACT.Gabriel )
+	
+	--[[	Brothers!  Let us destroy this alien filth!]]
+	CTRL.Actor_PlaySpeech( ACT.Gabriel, 201030 )
+		
+	CTRL.CPath_CutToPath( "canim_dialog", "start", "end" )
+--		SPath_Start("manim_nisAthunderland", "mid", "end", SGroup_FromName("sg_nisAthunder"))
+		Cmd_MoveToMarker("sg_nisAguard", "mkr_nisA_civ")
+		SGroup_SetHealthInvulnerable("sg_nisAmarine", false)
+		
+		Cmd_MoveToMarker("sg_nisAmarine2", "mkr_start1")
+		Cmd_MoveToMarker("sg_nisAmarine3", "mkr_start2")
+		Cmd_MoveToMarker("sg_nisAmarinecom", "mkr_start3")
+		
+		Cmd_SetMeleeStance("sg_nisAmarine", MSTANCE_Ranged)
+		Cmd_SetStance("sg_nisAmarinecom", STANCE_Hold)
+		
+	CTRL.WAIT()
+	
+	SPath_Finish("manim_nisA_guardcom2")
+	Actor_Clear( ACT.Brom )
+	
+	CTRL.Event_Delay(0.5)
+		
+		CPath_CutToPoint( "canim_dialog", "end")
+		
+		if not SGroup_IsEmpty("sg_nisAguard") then
+			SGroup_SetAvgHealth("sg_nisAguard", 0.0)
+		end
+		SGroup_DestroyAllSquads("sg_nisAguard")
+		if not SGroup_IsEmpty("sg_nisAguardcom") then
+			SGroup_SetAvgHealth("sg_nisAguardcom", 0.0)
+		end		
+		if not SGroup_IsEmpty("sg_nisAguardcoward") then
+			SGroup_DestroyAllSquads("sg_nisAguardcoward")
+		end	
+		Anim_EnableInfantryOffset(SGroup_FromName("sg_nisAguardcom"), true)
+		SGroup_DestroyAllSquads("sg_nisAguardcom")
+		SGroup_DestroyAllSquads("sg_nisAork")
+		EGroup_DeSpawn("eg_deadbodies")
+		Cmd_SetMeleeStance("sg_nisAmarinecom", MSTANCE_Assault)
+		Cmd_SetStance("sg_nisAmarinecom", STANCE_Hold)
+
+		Anim_EnableInfantryOffset(SGroup_FromName("sg_nisAmarinecom"), true)
+
+	CTRL.WAIT()
+	
+--	Util_SetIE( false )
+
+	CTRL.CPath_Blendout(2) 
+	CTRL.WAIT()
+	
+	CTRL.W40k_Letterbox( false, 1 )
+	Util_NIS_ToggleModifierEventsForAllPlayers(true)
+		
+	CTRL.WAIT()		
+	
+end
+
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+--NIS CLOSING
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+EVENTS.NIS_Closing = function()
+
+--	Util_SetIE( true )
+	Util_NIS_ToggleModifierEventsForAllPlayers(false)
+	CTRL.Event_Delay(2)
+		Fade_Start(2, false)
+		W40k_Letterbox( true, 2 )	
+	CTRL.WAIT()
+
+	CTRL.Event_Delay(1)
+		EGroup_AddGroup(EGroup_CreateIfNotFound("eg_allcleanup"), Player_GetEntities(g_Player2))
+		SGroup_AddGroup(SGroup_CreateIfNotFound("sg_allcleanup"), Player_GetSquads(g_Player2))
+		EGroup_AddGroup(EGroup_CreateIfNotFound("eg_allcleanup"),Player_GetEntities(g_Player1))
+		SGroup_AddGroup(SGroup_CreateIfNotFound("sg_allcleanup"), Player_GetSquads(g_Player1))
+		
+		EGroup_DeSpawn("eg_allcleanup")
+		SGroup_DeSpawn("sg_allcleanup")
+		
+--		EGroup_ReSpawn("eg_deadorks")
+		
+		--[[gabriel]]
+		local sgroupID = Util_CreateSquadsAtMarker(g_Player1, "sg_END_gabriel", "space_marine_squad_force_commander", "mkr_END_gabriel", 1)
+		Cmd_SetStance("sg_END_gabriel", STANCE_CeaseFire)
+		SGroup_FaceMarker("sg_END_gabriel", "mkr_END_marines")
+		Anim_PlaySGroupAnim(sgroupID, "capture_strategic_point")
+		
+		--[[rhino]]
+		Util_CreateSquadsAtMarker(g_Player1, "sg_END_rhino", "space_marine_squad_rhino", "mkr_END_rhino", 1)
+		Cmd_SetStance("sg_END_rhino", STANCE_CeaseFire)
+		--[[marines]]
+		Util_CreateSquadsAtMarker(g_Player1, "sg_END_marines", "space_marine_squad_sp_metiel", "mkr_END_marines", 1)
+		Util_CreateSquadsAtMarkerEx(g_Player1, "sg_END_marines", "space_marine_squad_tactical", "mkr_END_marines", 1, 8)
+		SGroup_SetHealthInvulnerable("sg_END_marines", true)
+		Cmd_SetMeleeStance("sg_END_marines", MSTANCE_Assault)
+		Cmd_AttackMoveMarker("sg_END_marines", "mkr_END_orks")
+		--[[orks]]
+		Util_CreateSquadsAtMarkerEx(g_Player2, "sg_END_orks", "ork_squad_slugga", "mkr_END_orks", 1, 12)
+		
+		SGroup_FaceSGroup("sg_END_rhino", "sg_END_gabriel")
+	CTRL.WAIT()
+	
+	CPath_Start( "canim_END_gabkneel", "start", "end" )	
+	CTRL.Fade_Start(2, true)	
+		
+	CTRL.Event_Delay(3)
+		Util_CreateSquadsAtMarker(g_Player1, "sg_END_brom", "guard_squad_colonel", "mkr_END_bromstart", 1)
+		Cmd_SetStance("sg_END_brom", STANCE_CeaseFire)
+		Util_CreateSquadsAtMarkerEx(g_Player1, "sg_END_guard", "guard_squad_soldier", "mkr_END_guard", 1, 12)
+		Cmd_SetStance("sg_END_guard", STANCE_CeaseFire)
+		Util_CreateSquadsAtMarker(g_Player1, "sg_END_russ", "guard_squad_lemun_russ", "mkr_END_Russ", 1)
+		Cmd_SetStance("sg_END_russ", STANCE_CeaseFire)
+	CTRL.WAIT()
+	
+	CTRL.Event_Delay(1.75)
+		Util_CreateSquadsAndDropPodIn(g_Player1, "sg_END_isidor", "space_marine_squad_librarian", Marker_GetPosition(Marker_FromName("mkr_END_droppod", "basic_marker")), 1, 1)
+	CTRL.WAIT()
+	
+	CTRL.CPath_CutToPath( "canim_END_isadrop", "start", "end" )	
+		SGroup_FaceMarker("sg_END_brom", "mkr_END_isadorstart")
+		SGroup_FaceMarker("sg_END_russ", "mkr_END_bromstart")		
+		SGroup_FaceMarker("sg_END_guard", "mkr_END_bromstart")
+	CTRL.WAIT()
+	
+	CPath_CutToPath( "canim_END_isaintro", "start", "end" )	
+	CTRL.Event_Delay(2)
+		Cmd_MoveToMarker("sg_END_isidor", "mkr_END_isadorstart")
+	CTRL.WAIT()
+	CTRL.Event_Delay(1)
+		Cmd_MoveToMarker("sg_END_brom", "mkr_END_bromgreet")
+	CTRL.WAIT()
+	
+	
+	--209000	I am honored by to be in the presence of a Librarian. I wish to know how my men can better serve you.
+	CTRL.Actor_PlaySpeech( ACT.Brom, 209000 )	
+	CTRL.WAIT()	
+	
+	Actor_SetFromSGroup( ACT.Brom, "sg_END_brom" )
+	Actor_SetFromSGroup( ACT.Isador, "sg_END_isidor" )
+	--209004	We shall wait for the Captain to finish his prayers. (pause, voice is casual) I saw you stand against the Orks, you are a brave man, Colonel.  (voice hardens) I wish I could say the same of your men.
+	CTRL.Actor_PlaySpeech( ACT.Isador, 209004 )	
+		
+		CTRL.SUB()
+			
+			CTRL.Event_Delay(3)
+			CTRL.WAIT()
+			
+			SGroup_FaceSGroup("sg_END_isidor", "sg_END_brom")
+			
+		CTRL.END()
+		
+	CTRL.WAIT()
+	
+	CTRL.Event_Delay(1)
+	CTRL.WAIT()
+	
+	--209006	I shall strengthen their resolve, My Lord.
+	CTRL.Actor_PlaySpeech( ACT.Brom, 209006 )	
+		CPath_CutToPath( "canim_END_resolve", "start", "end" )
+	CTRL.WAIT()
+	
+	--209008	See that you do, or we shall do it for you.
+	CTRL.Actor_PlaySpeech( ACT.Isador, 209008 )
+		Cmd_MoveToMarker("sg_END_isidor", "mkr_END_isapause")
+		
+		CTRL.SUB()
+			
+			CTRL.Event_Delay(1)
+			CTRL.WAIT()
+			
+			CPath_CutToPath( "canim_END_walk1", "start", "end" )	
+			
+		CTRL.END()
+		
+	CTRL.WAIT()	
+	
+	CTRL.Event_Delay(2)
+	CTRL.WAIT()	
+	
+	SGroup_FaceSGroup("sg_END_brom", "sg_END_isidor")
+	
+	CTRL.Event_Delay(1)
+	CTRL.WAIT()	
+	
+	--209010	You have something you with to say.  Say it, Colonel.
+	CTRL.Actor_PlaySpeech( ACT.Isador, 209010 )	
+		Cmd_StopSquads("sg_END_brom")
+		SGroup_FaceSGroup("sg_END_isidor", "sg_END_brom")
+	CTRL.WAIT()
+	
+	CTRL.Event_Delay(3)
+		--209012	How did you know?
+		Actor_PlaySpeech( ACT.Brom, 209012 )	
+		Cmd_MoveToMarker("sg_END_brom", "mkr_END_brompause")
+	CTRL.WAIT()
+
+--[[OLD	
+	--209012	How did you know?
+	CTRL.Actor_PlaySpeech( ACT.Brom, 209012 )	
+		Cmd_StopSquads("sg_END_brom")
+		SGroup_FaceSGroup("sg_END_brom", "sg_END_isidor")
+	CTRL.WAIT()
+]]	
+	SGroup_FaceSGroup("sg_END_isidor", "sg_END_gabriel")
+	
+	--209014	Even without my psychic ‘gifts’ it is obvious.  Speak.
+	CTRL.Actor_PlaySpeech( ACT.Isador, 209014 )
+		SGroup_FaceSGroup("sg_END_brom", "sg_END_isidor")
+	CTRL.WAIT()	
+	
+	--209016	Is it true your company eradicated a heresy on the planet of Cyrene recently? An Exterminatus? Down to the planet’s last man, woman and child?
+	CTRL.Actor_PlaySpeech( ACT.Brom, 209016 )	
+		CPath_CutToPath( "canim_END_true", "start", "end" )	
+	CTRL.WAIT()	
+
+--[[	OLD WAY
+	--209018	Colonel, your company is welcome, but such questions are not. Do not ask the Captain about Cyrene, if you intend to remain in his good graces..
+	CTRL.Actor_PlaySpeech( ACT.Isador, 209018 )	
+		
+		CPath_CutToPath( "canim_END_graces", "start", "end" )	
+		
+		CTRL.SUB()
+			
+			CTRL.Event_Delay(6)
+				Cmd_MoveToMarker("sg_END_isidor", "mkr_END_isidor")
+			CTRL.WAIT()
+			
+			CTRL.Event_Delay(1)
+--				CPath_CutToPath( "canim_END_walk2", "start", "end" )	
+				Cmd_MoveToMarker("sg_END_brom", "mkr_END_brom")
+			CTRL.WAIT()
+			
+		CTRL.END()
+		
+	CTRL.WAIT()	
+]]	
+	--209018	Colonel, your company is welcome, but such questions are not. Do not ask the Captain about Cyrene, if you intend to remain in his good graces..
+	CTRL.Actor_PlaySpeech( ACT.Isador, 209018 )	
+		CPath_CutToPoint( "canim_END_graces", "start")	
+	CTRL.WAIT()	
+	
+	CTRL.Event_Delay(5)
+		
+		CPath_CutToPath( "canim_END_graces", "start", "end" )	
+		
+		CTRL.SUB()
+			
+			CTRL.Event_Delay(1)
+				Cmd_MoveToMarker("sg_END_isidor", "mkr_END_isidor")
+			CTRL.WAIT()
+			
+			CTRL.Event_Delay(1)
+--				CPath_CutToPath( "canim_END_walk2", "start", "end" )	
+				Cmd_MoveToMarker("sg_END_brom", "mkr_END_brom")
+			CTRL.WAIT()
+			
+		CTRL.END()
+		
+	CTRL.WAIT()	
+--[[	
+	CPath_Start( "canim_END_zoom1", "start", "end" )	
+	CTRL.Fade_Start(2, true)	
+	CTRL.WAIT()
+		
+	--209002	Wait.
+	CTRL.Actor_PlaySpeech( ACT.Isador, 209002 )	
+		SGroup_FaceSGroup("sg_END_isidor", "sg_END_gabriel")
+	CTRL.WAIT()
+	
+	CPath_CutToPath("canim_END_pan2", "start", "end")
+	
+	CPath_CutToPath("canim_END_pan1", "start", "end")
+
+	]]
+
+
+	
+	--209020	Brother-Captain.  The Colonel wishes an audience with you.
+	CTRL.Actor_PlaySpeech( ACT.Isador, 209020 )	
+		Anim_StopSGroupAnim(SGroup_FromName("sg_END_gabriel"), "capture_strategic_point")
+		Actor_SetFromSGroup( ACT.Gabriel, "sg_END_gabriel" )
+		CPath_CutToPath("canim_END_zoom2", "start", "end")
+		Cmd_MoveToMarker("sg_END_gabriel", "mkr_END_brom")
+		SGroup_FaceSGroup("sg_END_isidor", "sg_END_gabriel")
+	CTRL.WAIT()
+	
+	--209022	Thank you, Isador.
+	CTRL.Actor_PlaySpeech( ACT.Gabriel, 209022 )	
+		SGroup_FaceSGroup("sg_END_gabriel", "sg_END_isidor")
+	CTRL.WAIT()
+	
+	--209024	My Lord. My Tartarus 5th and 7th Imperial Guard Regiments stand ready to serve you in protecting the city.  They wish to make amends for...
+	CTRL.Actor_PlaySpeech( ACT.Brom, 209024 )	
+		SGroup_FaceSGroup("sg_END_gabriel", "sg_END_brom")
+		SGroup_FaceSGroup("sg_END_brom", "sg_END_gabriel")
+		Cmd_MoveToMarker("sg_END_marines", "mkr_END_end")
+	CTRL.WAIT()
+	
+	--209026	They will have many opportunities to prove themselves warriors worthy of the emperor.  The Blood Ravens are leaving the city, its protection is in your hands.
+	CTRL.Actor_PlaySpeech( ACT.Gabriel, 209026 )	
+		Cmd_MoveToMarker("sg_END_rhino", "mkr_END_end")
+		Util_CreateSquadsAtMarkerEx(g_Player1, "sg_END_rhino2", "space_marine_squad_scout", "mkr_END_isadorstart", 1, 4)
+		Cmd_MoveToMarker("sg_END_rhino2", "mkr_END_end")
+		Util_CreateSquadsAtMarkerEx(g_Player1, "sg_END_marine2", "space_marine_squad_tactical", "mkr_END_isadorstart", 1, 8)
+		SGroup_AddLeaders("sg_END_marine2")
+		Cmd_MoveToMarker("sg_END_marine2", "mkr_END_end")
+	CTRL.WAIT()
+
+	--209028	I will ready my men.  May I ask what your next course of action is?
+	CTRL.Actor_PlaySpeech( ACT.Brom, 209028 )	
+	CTRL.WAIT()
+
+	CPath_CutToPath("canim_END_zoomout", "start", "end")
+	--209030	Orks only respect strength, I intend to show them that we have it in ample supply.
+	CTRL.Actor_PlaySpeech( ACT.Gabriel, 209030 )	
+	CTRL.WAIT()
+	
+	CTRL.Event_Delay(0.5)
+		Actor_Clear( ACT.Gabriel )
+		Actor_Clear( ACT.Isador )
+		Actor_Clear( ACT.Brom )
+	CTRL.WAIT()
+	
+	World_SetTeamWin(g_Player1,"")
+	
+	CTRL.Event_Delay(3)
+		
+	CTRL.Fade_Start( 2.0, false )
+	CTRL.WAIT()
+	
+	CTRL.Event_Delay( 4 )
+	Util_MissionTitle("$43201")         
+	CTRL.WAIT()
+	
+--	Util_SetIE( false )
+	Util_NIS_ToggleModifierEventsForAllPlayers(true)
+	Rule_AddOneShot(Rule_GameOver_NIS, 5)
+
+	
+end

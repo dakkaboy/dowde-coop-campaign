@@ -1,0 +1,164 @@
+-- Campaign
+
+Name = "$100450"
+
+ModName = "KronusCoopDoW"
+
+-- the name of the sub-folder in  /Movies/ where 
+-- this campaign's briefing movies are retrieved from
+MissionVideoFolder = "DOWMissions"
+
+Missions =
+{
+	{
+        name = "$100301",
+		mission_file = "MS01",
+		skiptonextmission = 0,
+		skip_briefing = 1
+	},
+	{
+        name = "$100302",
+		mission_file = "MS02",
+		skiptonextmission = 0,
+		mission_audio = "MS02-Briefing",
+		mission_music = "ambient_ingame_01",
+		mission_music_volume = 75,
+		mission_description = "$214999",
+		mission_facts = 
+			{
+				"$213000",
+				"$213002",
+				"$213004",
+				"$213006" 
+			}
+	},
+	{
+        name = "$100303",
+		mission_file = "MS03",
+		mission_audio = "MS03-Briefing",
+		mission_music = "music_tank_march",
+		mission_music_volume = 75,
+		skiptonextmission = 0,
+		mission_description = "$224000",
+		mission_facts = 
+			{
+				"$223000",
+				"$223002",
+				"$223004"
+			}
+	},
+	{
+        name = "$100304",
+		mission_file = "MS04",
+		skiptonextmission = 0,
+		mission_audio = "MS04-Briefing",
+		mission_music = "music_ork_theme",
+		mission_music_volume = 75,
+		mission_description = "$243100",
+		mission_facts = 
+			{
+				"$243000",
+				"$243002",
+				"$243004",
+				"$243006" 
+			}
+	},
+	{
+        name = "$100305",
+		mission_file = "MS05",
+		skiptonextmission = 0,
+		mission_description = "$257010",
+		mission_audio = "MS05-Briefing",
+		mission_music = "music_EldarTheme",
+		mission_music_volume = 75,
+		mission_facts = 
+			{
+				"$257000",
+				"$257002",
+				"$257004"
+			}
+	},
+	{
+        name = "$100306",
+		mission_file = "MS06",
+		mission_audio = "MS06-Briefing",
+		mission_music = "stinger_tensedanger",		
+		mission_music_volume = 75,
+		skiptonextmission = 0,
+		mission_description = "$260000",
+		mission_facts = 
+			{
+				"$263000",
+				"$263002",
+				"$263004"
+			}
+	},
+	{
+        name = "$100307",
+		mission_file = "MS07",
+		skiptonextmission = 0,
+		mission_description = "$283004",
+		mission_audio = "MS07-Briefing",
+		mission_music = "music_EldarThemev2",
+		mission_music_volume = 75,
+		mission_facts = 
+			{
+				"$283000",
+				"$283002"
+			}
+	},
+	{
+        name = "$100308",
+		mission_file = "MS08",
+		skiptonextmission = 0,
+		mission_audio = "MS08-Briefing",
+		mission_music = "music_invasion_theme",	
+		mission_music_volume = 75,		
+		mission_description = "$294010",
+		mission_facts = 
+			{
+				"$294000",
+				"$294002"
+			}
+	},
+	{
+        name = "$100309",
+		mission_file = "MS09",
+		mission_audio = "MS09-Briefing",
+		mission_music = "stinger_pressure_stinger",	
+		mission_music_volume = 75,
+		skiptonextmission = 0,
+		mission_description = "$320000",
+		mission_facts = 
+			{
+				"$320100"
+			}
+	},
+	{
+        name = "$100310",
+		mission_file = "MS10",
+		mission_audio = "MS10-Briefing",
+		mission_music = "music_evil_isador_theme",	
+		mission_music_volume = 75,
+		skiptonextmission = 0,
+		mission_description = "$331000",
+		mission_facts = 
+			{
+				"$334000",
+				"$334002"
+			}
+	},
+	{
+        name = "$100311",
+		mission_file = "MS11",
+		mission_audio = "MS11-Briefing",
+		mission_music = "music_theme_chaos_01",	
+		mission_music_volume = 75,
+		skiptonextmission = 0,
+		mission_description = "$340001",
+		mission_facts = 
+			{
+				"$340100"
+			}
+	}
+}

@@ -77,6 +77,21 @@ function Coop_PlayerId(p)
 end
 
 function Coop_Leader()
+  if Misc_GetLocalPlayerID ~= nil then
+    local ok, lid = pcall(Misc_GetLocalPlayerID)
+    if ok and lid ~= nil then
+      local n = World_GetPlayerCount()
+      for i = 0, n - 1 do
+        local p = World_GetPlayerAt(i)
+        if not Coop_IsAI(p) then
+          local ok2, pid = pcall(Player_GetID, p)
+          if ok2 and (pid == lid or i == lid) then
+            return p
+          end
+        end
+      end
+    end
+  end
   local n = World_GetPlayerCount()
   for i = 0, n - 1 do
     local p = World_GetPlayerAt(i)
@@ -111,6 +126,43 @@ function Coop_RemoveAllyStarts()
   end
 end
 
+function Coop_EnemyPlayer()
+  local leader = Coop_Leader()
+  local lt = nil
+  if leader ~= nil and Player_GetTeam ~= nil then
+    local ok, t = pcall(Player_GetTeam, leader)
+    if ok then
+      lt = t
+    end
+  end
+  local n = World_GetPlayerCount()
+  local fallback = nil
+  for i = 0, n - 1 do
+    local p = World_GetPlayerAt(i)
+    if Coop_IsAI(p) then
+      if fallback == nil then
+        fallback = p
+      end
+      if lt ~= nil and Player_GetTeam ~= nil then
+        local ok, t = pcall(Player_GetTeam, p)
+        if ok and t ~= lt then
+          return p
+        end
+      end
+    end
+  end
+  return fallback
+end
+
+function Coop_EnemyTeamWin()
+  local enemy = Coop_EnemyPlayer()
+  if enemy ~= nil and World_SetTeamWin ~= nil then
+    World_SetTeamWin(enemy, "")
+  elseif World_SetPlayerLose ~= nil then
+    World_SetPlayerLose(Coop_Leader())
+  end
+end
+
 Coop_LeaderHadBase = false
 Coop_LoseDeclared = false
 Coop_EnemiesHadBase = false
@@ -129,21 +181,8 @@ function Coop_LeaderWatch()
     Coop_LeaderHadBase = true
   elseif Coop_LeaderHadBase == true and Coop_LoseDeclared ~= true then
     Coop_LoseDeclared = true
-    local n = World_GetPlayerCount()
-    local enemy = nil
-    for i = 0, n - 1 do
-      local p = World_GetPlayerAt(i)
-      if Coop_IsAI(p) then
-        enemy = p
-        break
-      end
-    end
     print("Coop leader lost: declaring defeat")
-    if enemy ~= nil and World_SetTeamWin ~= nil then
-      World_SetTeamWin(enemy, "")
-    elseif World_SetPlayerLose ~= nil then
-      World_SetPlayerLose(leader)
-    end
+    Coop_EnemyTeamWin()
     return
   end
   if Coop_UseWinWatch ~= true or Coop_WinDeclared == true then
@@ -190,6 +229,60 @@ function Coop_TeamFix()
   end
 end
 
+function Coop_ApplyTeamMap()
+  if type(Coop_TeamMap) ~= "table" then
+    return
+  end
+  local leader = Coop_Leader()
+  if leader == nil then
+    return
+  end
+  local n = World_GetPlayerCount()
+  local ais = {}
+  for i = 0, n - 1 do
+    local p = World_GetPlayerAt(i)
+    if Coop_IsAI(p) then
+      table.insert(ais, p)
+    else
+      Player_SetTeam(p, 0)
+    end
+  end
+  local cnt = table.getn(ais)
+  local function resolve(ph)
+    if type(Coop_PlayerMap) == "table" and Coop_PlayerMap[ph] ~= nil then
+      local m = Coop_PlayerMap[ph]
+      if m == "L" or m == 0 or cnt < 1 then
+        return leader
+      end
+      local k = m
+      while k > cnt do
+        k = k - cnt
+      end
+      return ais[k]
+    end
+    if ph == 0 or cnt < 1 then
+      return leader
+    end
+    local m = ph - 1
+    while m >= cnt do
+      m = m - cnt
+    end
+    return ais[m + 1]
+  end
+  for ph = 0, 31 do
+    local team = Coop_TeamMap[ph]
+    if team ~= nil then
+      if team == "N" and TEAM_NEUTRAL ~= nil then
+        team = TEAM_NEUTRAL
+      end
+      local p = resolve(ph)
+      if p ~= nil then
+        Player_SetTeam(p, team)
+      end
+    end
+  end
+end
+
 function Coop_DespawnAIStarts()
   local clear_ai = Coop_ClearAIStart == true or Coop_ClearStarts == true
   local clear_human = Coop_ClearHumans == true or Coop_ClearStarts == true
@@ -206,9 +299,19 @@ function Coop_DespawnAIStarts()
   end
 end
 
+Coop_RemoveTries = 0
+
 function Coop_RemoveAnnihilate()
-  if CheckAnnihilate ~= nil then
+  Coop_RemoveTries = Coop_RemoveTries + 1
+  local exists = false
+  if Rule_Exists ~= nil and CheckAnnihilate ~= nil then
+    exists = Rule_Exists(CheckAnnihilate)
+  end
+  if exists then
     Rule_Remove(CheckAnnihilate)
+  end
+  if Coop_RemoveTries >= 300 then
+    Rule_Remove(Coop_RemoveAnnihilate)
   end
 end
 
@@ -216,13 +319,19 @@ function Coop_DisableWinRules()
   if Coop_DisableAnnihilate ~= true then
     return
   end
+  if Player_Kill ~= nil and Coop_Orig_KillPlayer == nil then
+    Coop_Orig_KillPlayer = Player_Kill
+    Player_Kill = function(p) end
+  end
   if Annihilate_AddMainRule ~= nil then
     Rule_Remove(Annihilate_AddMainRule)
   end
   if CheckAnnihilate ~= nil then
     Rule_Remove(CheckAnnihilate)
   end
-  Rule_AddOneShot(Coop_RemoveAnnihilate, 0.5)
+  Coop_RemoveTries = 0
+  Rule_Remove(Coop_RemoveAnnihilate)
+  Rule_AddInterval(Coop_RemoveAnnihilate, 0.05)
 end
 
 function Coop_RemapPlayers()
@@ -238,6 +347,17 @@ function Coop_RemapPlayers()
   localHuman = Coop_Leader()
   local cnt = table.getn(ais)
   local function resolve(ph)
+    if type(Coop_PlayerMap) == "table" and Coop_PlayerMap[ph] ~= nil then
+      local m = Coop_PlayerMap[ph]
+      if m == "L" or m == 0 or cnt < 1 then
+        return localHuman
+      end
+      local k = m
+      while k > cnt do
+        k = k - cnt
+      end
+      return ais[k]
+    end
     if ph == 0 or cnt < 1 then
       return localHuman
     end
@@ -381,11 +501,77 @@ function Coop_ApplyStubs()
   MetaMap_GetRaceStartingSquadsList = function(race) return {} end
   MetaMap_UpdatePlayerWargear = function(player) end
   Setup_SetPlayerName = function(p, n) end
+  Player_DoNotPrecache = function(p, t) end
   Setup_Player = function(idx, faction, race, team)
     return { coop_ph = idx }
   end
   Misc_PlayerTeamColor = function(p, c) end
   Misc_ForceAutoSwitchTeamColor = function(p) end
+  if Coop_MissionMode == true and _Cmd_Private ~= nil and Coop_OrigGroupOwner == nil then
+    Coop_OrigGroupOwner = _Cmd_Private.GetGroupPlayerOwner
+    _Cmd_Private.GetGroupPlayerOwner = function(group, groupcaller)
+      local ok, res = pcall(Coop_OrigGroupOwner, group, groupcaller)
+      if ok then
+        return res
+      end
+      return Coop_Leader()
+    end
+  end
+end
+
+function Coop_LateStubs()
+  if Coop_MissionMode ~= true or Coop_CpuOrig ~= nil then
+    return
+  end
+  Coop_CpuOrig = {}
+  local function coop_wrap_cpu1(nm, fn)
+    if type(fn) ~= "function" then
+      return
+    end
+    Coop_CpuOrig[nm] = fn
+    _G[nm] = function(a)
+      local ok, res = pcall(fn, a)
+      if ok then
+        return res
+      end
+      return nil
+    end
+  end
+  local function coop_wrap_cpu2(nm, fn)
+    if type(fn) ~= "function" then
+      return
+    end
+    Coop_CpuOrig[nm] = fn
+    _G[nm] = function(a, b)
+      local ok, res = pcall(fn, a, b)
+      if ok then
+        return res
+      end
+      return nil
+    end
+  end
+  local function coop_skip_cpu(nm)
+    _G[nm] = function(a, b, c, d, e, f)
+      return nil
+    end
+  end
+  coop_wrap_cpu2("Cpu_Enable", Cpu_Enable)
+  coop_wrap_cpu1("Cpu_EnableAll", Cpu_EnableAll)
+  coop_skip_cpu("Cpu_SetClassPreference")
+  coop_skip_cpu("Cpu_SetDifficulty")
+  coop_skip_cpu("Cpu_SetDifficultyForDummies")
+  coop_skip_cpu("Cpu_EnableComponent")
+  coop_skip_cpu("Cpu_LockSGroupAcrossPlayers")
+  coop_skip_cpu("Cpu_LockSGroup")
+  coop_skip_cpu("Cpu_LockEGroupAcrossPlayers")
+  coop_skip_cpu("Cpu_UnlockSGroupAcrossPlayers")
+  coop_skip_cpu("Cpu_UnlockEGroupAcrossPlayers")
+  coop_skip_cpu("Cpu_UnlockSGroup")
+  coop_skip_cpu("Cpu_AssignWaypoint")
+  coop_skip_cpu("Cpu_ForceAttack")
+  coop_skip_cpu("Cpu_SetMaxPercentage")
+  coop_skip_cpu("Cpu_SetBuildingLimitsTable")
+  coop_skip_cpu("Cpu_StopBuildOrder")
 end
 
 function OnGameSetup()

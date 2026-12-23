@@ -43,6 +43,7 @@ static SIM_REMOTE: AtomicU32 = AtomicU32::new(0);
 static FAKE_LOADED: AtomicU32 = AtomicU32::new(0);
 static CAMP_HOOKED: AtomicU32 = AtomicU32::new(0);
 static PENDING_CAMPAIGN: Mutex<Option<String>> = Mutex::new(None);
+static PENDING_NATIVE: Mutex<Option<(String, usize)>> = Mutex::new(None);
 static AUTO_JOIN: Mutex<Option<String>> = Mutex::new(None);
 static SESSIONS: Mutex<Vec<(String, [usize; 2])>> = Mutex::new(Vec::new());
 
@@ -188,6 +189,21 @@ fn sanitize_scen(scen: &str) -> String {
     scen.trim().to_ascii_lowercase().replace(' ', "_")
 }
 
+fn linear_mission_table(k: &str) -> Option<(&'static str, &'static [&'static str])> {
+    match k {
+        "ms01" => Some(("space_marine_race", &["ork_race", "npc_race"])),
+        "mso1" => Some(("guard_race", &["chaos_marine_race", "eldar_race", "guard_race", "guard_race"])),
+        _ => None,
+    }
+}
+
+fn linear_mission_cfg(scen_key: &str) -> Option<(&'static str, &'static [&'static str])> {
+    if !crate::metamap::is_linear_campaign() {
+        return None;
+    }
+    linear_mission_table(scen_key.strip_prefix("coop_").unwrap_or(scen_key))
+}
+
 extern "system" fn campaign_start_hook(app: usize) {
     unsafe {
         let w40k = GetModuleHandleA(std::ptr::null()) as usize;
@@ -202,9 +218,21 @@ extern "system" fn campaign_start_hook(app: usize) {
             }
             scen = String::from_utf8_lossy(std::slice::from_raw_parts(p, len)).into_owned();
         }
-        let mpname = format!("{}{}", coop_map_prefix(), sanitize_scen(&scen));
-        let mpdir = format!("{}\\KronusCoop\\Data\\scenarios\\mp", game_dir());
+        let mut norm = scen.clone();
+        let mpname = if crate::metamap::is_linear_campaign() {
+            let base = scen.rsplit(|c| c == '\\' || c == '/').next().unwrap_or(&scen);
+            let base = base.rsplit('.').next().unwrap_or(base);
+            norm = sanitize_scen(base);
+            format!("coop_{}", norm)
+        } else {
+            format!("{}{}", coop_map_prefix(), sanitize_scen(&scen))
+        };
+        let datadir = if crate::metamap::is_linear_campaign() { "KronusCoopLin" } else { "KronusCoop" };
+        let mpdir = format!("{}\\{}\\Data\\scenarios\\mp", game_dir(), datadir);
         let exists = std::path::Path::new(&format!("{}\\{}.sgb", mpdir, mpname)).exists();
+        if crate::metamap::is_linear_campaign() {
+            log(&format!("linear campaign start: scenario=[{}] norm=[{}] coop=[{}] exists={}", scen, norm, mpname, exists));
+        }
         if !scen.is_empty() && !scen.to_ascii_lowercase().starts_with("coop_") && exists {
             log(&format!(
                 "campaign attack: scenario=[{}] -> request host room [{}]",
@@ -250,7 +278,73 @@ unsafe fn install_campaign_hook() {
     log(&format!("campaign hook installed at {:x}", fn_addr));
 }
 
+unsafe fn cpp_string(p: usize) -> String {
+    if p == 0 || !readable(p, 1) {
+        return String::new();
+    }
+    let mut out = Vec::new();
+    for i in 0..96usize {
+        let c = *(p as *const u8).add(i);
+        if c == 0 {
+            break;
+        }
+        out.push(c);
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+unsafe fn campaign_native_tick() {
+    let (campaign, mission) = match PENDING_NATIVE.lock() {
+        Ok(mut g) => match g.take() {
+            Some(v) => v,
+            None => return,
+        },
+        Err(_) => return,
+    };
+    let w40k = GetModuleHandleA(std::ptr::null()) as usize;
+    if w40k == 0 {
+        log("campaign native: no module");
+        return;
+    }
+    let busy_fn: extern "system" fn() -> u8 = std::mem::transmute(w40k + 0xd3d230);
+    if busy_fn() != 0 {
+        if let Ok(mut g) = PENDING_NATIVE.lock() {
+            *g = Some((campaign, mission));
+        }
+        return;
+    }
+    let mgr_get: extern "system" fn() -> usize = std::mem::transmute(w40k + 0xd54080);
+    let mgr = mgr_get();
+    if mgr == 0 {
+        log("campaign native: manager null");
+        return;
+    }
+    let begin = read_u64(mgr + 0x28);
+    let end = read_u64(mgr + 0x30);
+    let n = if end > begin { (end - begin) / 0x228 } else { 0 };
+    let mut found: Option<usize> = None;
+    for i in 0..n {
+        let name = cpp_string(begin + i * 0x228 + 0x20);
+        log(&format!("campaign native: entry {} name=[{}]", i, name));
+        if name.eq_ignore_ascii_case(&campaign) {
+            found = Some(i);
+        }
+    }
+    let idx = match found {
+        Some(v) => v,
+        None => {
+            log(&format!("campaign native: campaign [{}] not found", campaign));
+            return;
+        }
+    };
+    let f: extern "system" fn(usize, usize, usize) = std::mem::transmute(w40k + 0xc489c0);
+    log(&format!("campaign native: start campaign_idx={} mission={}", idx, mission));
+    f(idx, mission, 0);
+    log("campaign native: returned");
+}
+
 unsafe fn campaign_tick() {
+    campaign_native_tick();
     let pending = match PENDING_CAMPAIGN.lock() {
         Ok(p) => p.clone(),
         Err(_) => None,
@@ -299,6 +393,12 @@ unsafe fn campaign_tick() {
     if r != 0 {
         let sent = crate::syncnet::broadcast_battle_start(&mpname);
         log(&format!("campaign host: battle start event sent={}", sent));
+    }
+    if crate::metamap::is_linear_campaign() && MODE.load(Ordering::Relaxed) == MODE_NONE {
+        MODE.store(MODE_HOST, Ordering::Relaxed);
+        STAGE.store(2, Ordering::Relaxed);
+        TICKS.store(0, Ordering::Relaxed);
+        log("campaign host: linear mode armed");
     }
     if let Ok(mut p) = PENDING_CAMPAIGN.lock() {
         *p = None;
@@ -473,6 +573,9 @@ fn is_stronghold_scen(scen: &str) -> bool {
 }
 
 fn campaign_room_races(scen_key: &str) -> (String, String) {
+    if let Some((pr, ai)) = linear_mission_cfg(scen_key) {
+        return (pr.to_string(), ai.first().copied().unwrap_or("ork_race").to_string());
+    }
     let (p, o) = crate::metamap::attack_races();
     let pr = if p.is_empty() { "space_marine_race".to_string() } else { p };
     let dr = if !o.is_empty() { o } else { defender_race(scen_key).to_string() };
@@ -640,6 +743,20 @@ unsafe fn tick() {
             Some(v) => v,
             None => return,
         };
+        if action.eq_ignore_ascii_case("ui") {
+            crate::ui::request_open(&host);
+            return;
+        }
+        if action.eq_ignore_ascii_case("campaign_native") {
+            let mut it = host.splitn(2, ':');
+            let camp = it.next().unwrap_or("").trim().to_string();
+            let mission = it.next().and_then(|s| s.trim().parse::<usize>().ok()).unwrap_or(0);
+            if let Ok(mut g) = PENDING_NATIVE.lock() {
+                *g = Some((camp, mission));
+            }
+            log(&format!("request campaign_native campaign=[{}] mission={}", host, mission));
+            return;
+        }
         let mode = if action.eq_ignore_ascii_case("join") {
             MODE_JOIN
         } else if action.eq_ignore_ascii_case("start") {
@@ -710,6 +827,8 @@ unsafe fn tick() {
         return;
     }
     if stage >= 1 && PENDING_START.swap(0, Ordering::Relaxed) == 1 {
+        let scen_pre = HOST_SCEN.lock().map(|s| s.clone()).unwrap_or_else(|_| SCENARIO.to_string());
+        if linear_mission_cfg(&scen_pre).is_none() {
         let gs = call1(w40k + 0xbd6c70, app);
         let n = if gs != 0 { call1(w40k + 0xbf69f0, gs) } else { 0 };
         let scen_key = HOST_SCEN.lock().map(|s| s.clone()).unwrap_or_else(|_| SCENARIO.to_string());
@@ -742,6 +861,7 @@ unsafe fn tick() {
         log(&format!("sent StartGame input event lobby={:x}", lobby));
         let sent = crate::syncnet::broadcast_battle_start(&scen_key);
         log(&format!("setup: battle start event sent={}", sent));
+        }
     }
     let mode = MODE.load(Ordering::Relaxed);
     if stage == 1 && mode == MODE_CAMPAIGN_TEST {
@@ -827,9 +947,36 @@ unsafe fn tick() {
                 t, mid, humans, &types[..4.min(types.len())]
             ));
         }
-        if humans >= 2 && t >= 60 && START_SENT.load(Ordering::Relaxed) == 0 {
+        let scen_key = HOST_SCEN.lock().map(|s| s.clone()).unwrap_or_else(|_| SCENARIO.to_string());
+        if let Some((player_race, ai_races)) = linear_mission_cfg(&scen_key) {
+            if START_SENT.load(Ordering::Relaxed) == 0 && t >= 60 {
+                START_SENT.store(1, Ordering::Relaxed);
+                let gs3 = call1(w40k + 0xbd6c70, app);
+                let n3 = if gs3 != 0 { call1(w40k + 0xbf69f0, gs3) } else { 0 };
+                set_slot_race(w40k, app, 0, player_race);
+                for i in 1..n3.min(8) {
+                    if i == n3 - 1 {
+                        set_slot_remote(w40k, app, i, "Aria", player_race);
+                    } else {
+                        let r = ai_races.get(i - 1).copied().unwrap_or_else(|| ai_races.last().copied().unwrap_or("ork_race"));
+                        set_slot_ai(w40k, app, i, "AI Defender", r);
+                    }
+                }
+                let (_, types_after) = human_slots(w40k, app);
+                log(&format!(
+                    "linear setup: scen={} n={} player_race={} ai_races={:?} types_after={:?}",
+                    scen_key, n3, player_race, ai_races, &types_after[..n3.min(8)]
+                ));
+                let mut ev = [0usize; 8];
+                let ctor: extern "system" fn(usize, u32, usize) = std::mem::transmute(w40k + 0xd28e00);
+                ctor(ev.as_mut_ptr() as usize, 0xc, 0);
+                send_input(lobby, &mut ev);
+                log(&format!("linear setup: sent StartGame lobby={:x}", lobby));
+                let sent = crate::syncnet::broadcast_battle_start(&scen_key);
+                log(&format!("linear setup: battle start event sent={}", sent));
+            }
+        } else if humans >= 2 && t >= 60 && START_SENT.load(Ordering::Relaxed) == 0 {
             START_SENT.store(1, Ordering::Relaxed);
-            let scen_key = HOST_SCEN.lock().map(|s| s.clone()).unwrap_or_else(|_| SCENARIO.to_string());
             let (player_race, def_race) = campaign_room_races(&scen_key);
             let gs3 = call1(w40k + 0xbd6c70, app);
             let n3 = if gs3 != 0 { call1(w40k + 0xbf69f0, gs3) } else { 0 };
@@ -1051,6 +1198,18 @@ mod tests {
         assert_eq!(room_layout(2, false), (0, 0));
         assert_eq!(room_layout(8, true), (6, 0));
         assert_eq!(room_layout(2, true), (0, 0));
+    }
+
+    #[test]
+    fn linear_mission_table_has_dow_and_wa_first_missions() {
+        let (race, ai) = linear_mission_table("ms01").unwrap();
+        assert_eq!(race, "space_marine_race");
+        assert_eq!(ai, &["ork_race", "npc_race"]);
+        let (race, ai) = linear_mission_table("mso1").unwrap();
+        assert_eq!(race, "guard_race");
+        assert_eq!(ai.len(), 4);
+        assert_eq!(ai[0], "chaos_marine_race");
+        assert!(linear_mission_table("ms02").is_none());
     }
 
     #[test]

@@ -1,0 +1,14 @@
+[global]
+UIName = Kronus Co-op Campaign (Winter Assault)
+Description = Standalone co-op campaign for Dawn of War Definitive Edition - Winter Assault
+DllName = KronusCoopMod
+ModFolder = KronusCoopLin
+ModVersion = 0.1
+Playable = 1
+RuntimeMode = 1
+DataFolder.1 = %LOCALE%\Data
+DataFolder.2 = Data
+ArchiveFile.1 = %LOCALE%\DoWDELocale
+ArchiveFile.2 = DoWDE
+RequiredMod.1 = W40k
+RequiredMod.2 = WXP
