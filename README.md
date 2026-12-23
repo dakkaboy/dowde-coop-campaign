@@ -14,7 +14,7 @@ Standalone mod for Warhammer 40,000: Dawn of War - Definitive Edition. Adds a co
 - Host (`Создать игру`): creates an RLink lobby. When the host attacks a province, the campaign battle hook opens a network room on a co-op copy of that mission instead of a single-player battle.
 - Client (`Подключиться`): lists RLink sessions, picks one matching the host name, sends `JoinGame` with the password. When the host opens a battle room, the host sends a `KRNE` event over the existing sync connection and the client starts the join flow automatically.
 - Slots: both humans play the host's campaign race on team 0. AI defenders use the race that owns the attacked province (or the stronghold faction). On provinces up to 3 AI slots are used; strongholds use up to 7.
-- Shared base: the host (slot 0) owns the only base and economy. The remote player's engine-spawned base is removed, and a small army (3 squads of the player's race) is spawned next to the host's HQ. The remote player has no HQ, builder or buildings.
+- Shared base: the host (slot 0) owns the only base, army and economy. The remote player's engine-spawned base and units are removed; both humans stay on team 0, and the remote player has no units or buildings of his own. He plays through Dawn of War's native allied control of the host's units: whoever takes control of a unit first keeps it until releasing it, so if the host holds the main base or a squad the ally can only view it until the host releases control.
 - Battle result: a win sets the province owner to the player's race, adds +150 influence, captures the host campaign state to `savegame*.cmp` and opens the meta-map automatically. A loss leaves the save unchanged and also returns to the meta-map. Game Over dialogs are skipped in campaign battles.
 - Mirror: the host publishes campaign snapshots (`.cmp`) over TCP; the client applies them through the game's campaign loader, including while in the menu or meta-map. The port and password come from the co-op screen.
 - Maps: 37 Kronus co-op missions (`coop_*.sgb`) and 40 Kaurava co-op missions (`coop_ss_*.sgb`). 11 Kronus and 9 Soulstorm scripted missions (strongholds and special provinces) have full co-op scripts; the rest use the generic co-op script. Large map files are generated from the game archives and shipped in the release archive, not in git.
@@ -48,7 +48,7 @@ Copy `KronusCoop.module` (Soulstorm, backend DXP3), `KronusCoopDC.module` (Dark 
 
 ## Known limits
 
-- The remote player has only 3 starting squads, without HQ, builder, economy or reinforcements. The engine does not support shared control of another player's units (`Player_ControlAll` is a dead stub in DoW:DE), so one base plus a separate army is the working compromise.
+- Native allied control over the host's base and army with two real clients was not tested (only that the remote slot stays alive, empty of its own units/buildings and on team 0). Control rules (first controller keeps a unit until releasing it) are the game's own.
 - A real two-PC RLink join, real network battle and auto-join after returning from a battle were not tested.
 - Attacking a province from the meta-map UI was not clicked through; the equivalent programmatic attack path was used.
 - Influence reward is a flat +150 per captured province. Promotions, wargear and turn income are handled by the host campaign itself, not by this mod.
