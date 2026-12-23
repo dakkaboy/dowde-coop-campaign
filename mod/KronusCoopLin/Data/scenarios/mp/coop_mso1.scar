@@ -152,8 +152,8 @@ function OnInit()
 end
 
 
---[[ the -- Scar_AddInit(OnInit) disabled for coop function is mandatory! This registers your init function with scar. ]]
--- Scar_AddInit(OnInit) disabled for coop
+--[[ the -- Scar_AddInit disabled for coop function is mandatory! This registers your init function with scar. ]]
+-- Scar_AddInit disabled for coop
 
 
 -------------------------------------------------
@@ -3811,9 +3811,7 @@ function Coop_Boot()
   Coop_SetupWin()
   Coop_DespawnAIStarts()
   Coop_DisableWinRules()
-  if OnInit ~= nil then
-    OnInit()
-  end
+  OnInit()
   Rule_AddInterval(Coop_LeaderWatch, 1.0)
 end
 

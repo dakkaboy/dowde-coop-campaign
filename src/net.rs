@@ -192,7 +192,28 @@ fn sanitize_scen(scen: &str) -> String {
 fn linear_mission_table(k: &str) -> Option<(&'static str, &'static [&'static str])> {
     match k {
         "ms01" => Some(("space_marine_race", &["ork_race", "npc_race"])),
+        "ms02" => Some(("space_marine_race", &["space_marine_race", "npc_race", "ork_race", "ork_race"])),
+        "ms03" => Some(("space_marine_race", &["npc_race", "ork_race", "ork_race"])),
+        "ms04" => Some(("space_marine_race", &["ork_race", "ork_race", "ork_race", "ork_race"])),
+        "ms05" => Some(("space_marine_race", &["eldar_race", "ork_race", "eldar_race"])),
+        "ms06" => Some(("space_marine_race", &["eldar_race", "npc_race", "eldar_race", "ork_race"])),
+        "ms07" => Some(("space_marine_race", &["eldar_race", "eldar_race"])),
+        "ms08" => Some(("space_marine_race", &["npc_race", "chaos_marine_race", "chaos_marine_race"])),
+        "ms09" => Some(("space_marine_race", &["chaos_marine_race", "chaos_marine_race"])),
+        "ms10" => Some(("space_marine_race", &["chaos_marine_race", "chaos_marine_race"])),
+        "ms11" => Some(("space_marine_race", &["chaos_marine_race", "chaos_marine_race", "chaos_marine_race"])),
         "mso1" => Some(("guard_race", &["chaos_marine_race", "eldar_race", "guard_race", "guard_race"])),
+        "mso2" => Some(("guard_race", &["npc_race", "eldar_race", "space_marine_race", "chaos_marine_race", "ork_race"])),
+        "mso3" => Some(("eldar_race", &["guard_race", "ork_race", "ork_race", "guard_race"])),
+        "mso4" => Some(("guard_race", &["eldar_race", "space_marine_race", "guard_race", "ork_race", "chaos_marine_race", "chaos_marine_race"])),
+        "mso5e" => Some(("eldar_race", &["guard_race", "chaos_marine_race", "ork_race", "npc_race", "npc_race"])),
+        "mso5i" => Some(("guard_race", &["ork_race", "chaos_marine_race", "npc_race", "guard_race", "space_marine_race"])),
+        "msd2" => Some(("ork_race", &["ork_race", "ork_race", "ork_race", "ork_race", "ork_race", "chaos_marine_race"])),
+        "msd1" => Some(("chaos_marine_race", &["chaos_marine_race", "guard_race", "npc_race", "ork_race"])),
+        "msd3" => Some(("ork_race", &["guard_race", "eldar_race", "npc_race", "npc_race"])),
+        "msd4" => Some(("chaos_marine_race", &["space_marine_race", "guard_race", "eldar_race", "npc_race", "npc_race"])),
+        "msd5c" => Some(("chaos_marine_race", &["guard_race", "npc_race"])),
+        "msd5o" => Some(("ork_race", &["guard_race", "chaos_marine_race", "npc_race", "guard_race"])),
         _ => None,
     }
 }
@@ -1209,7 +1230,14 @@ mod tests {
         assert_eq!(race, "guard_race");
         assert_eq!(ai.len(), 4);
         assert_eq!(ai[0], "chaos_marine_race");
-        assert!(linear_mission_table("ms02").is_none());
+        let mut count = 0;
+        for k in ["ms01", "ms02", "ms03", "ms04", "ms05", "ms06", "ms07", "ms08", "ms09", "ms10", "ms11",
+                  "mso1", "mso2", "mso3", "mso4", "mso5e", "mso5i", "msd2", "msd1", "msd3", "msd4", "msd5c", "msd5o"] {
+            assert!(linear_mission_table(k).is_some(), "missing mission {}", k);
+            count += 1;
+        }
+        assert_eq!(count, 23);
+        assert!(linear_mission_table("ms99").is_none());
     }
 
     #[test]

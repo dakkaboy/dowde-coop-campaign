@@ -1,0 +1,2223 @@
+Coop_MissionMode = true
+Coop_DefenderRace = "chaos_marine_race"
+Coop_DefaultPlayerRace = "ork_race"
+Coop_UseWinWatch = false
+Coop_DisableAnnihilate = true
+Coop_PlayerMap = { [0] = "L", [1] = 1, [2] = 2, [3] = 3, [4] = 4, [5] = 5, [6] = "L", [7] = 6 }
+Coop_TeamMap = { [0] = 0, [1] = 1, [2] = 1, [3] = 1, [4] = 1, [5] = 1, [6] = 0, [7] = 1 }
+
+import("CoopBase.scar")
+-------------------------------------------------
+--[[ IMPORTS ]]
+-------------------------------------------------
+import("ScarUtil.scar")
+import("WXPScarUtil.scar")
+
+
+-------------------------------------------------
+--[[ TO DO ]]
+-------------------------------------------------
+	-- make guard capture points properly
+	-- regenerate Gorgutz?
+
+
+-------------------------------------------------
+--[[ GAME SETUP ]]
+-------------------------------------------------
+
+--[[ the OnGameSetup() function is mandatory! ]]
+function Coop_Orig_OnGameSetup()
+
+	g_Player1 = Setup_Player(0, "$690086", "ork_race", 1)
+	Misc_PlayerTeamColor(g_Player1,"default_4")
+	Player_DoNotPrecache(g_Player1, _t_MSD2_Player1)
+	
+	g_Player2 = Setup_Player(1, "$870012", "ork_race", 2) -- Clan Headcrushaz - foothold guys
+	Misc_PlayerTeamColor(g_Player2,"default_3")
+	Player_DoNotPrecache(g_Player2, _t_MSD2_Player1)
+	
+	g_Player3 = Setup_Player(2, "$870014", "ork_race", 3) -- Clan Kwik Mekz - mech guys
+	Misc_PlayerTeamColor(g_Player3,"default_3")
+	Player_DoNotPrecache(g_Player3, _t_MSD2_Player1)
+	
+	g_Player4 = Setup_Player(3, "$870016", "ork_race", 4) -- Clan Rokkit Rangaz - rocket guys
+	Misc_PlayerTeamColor(g_Player4,"default_3")
+	Player_DoNotPrecache(g_Player4, _t_MSD2_Player1)
+	
+	g_Player5 = Setup_Player(4, "$870018", "ork_race", 5) -- Clan Burna Boyz - flamer guys
+	Misc_PlayerTeamColor(g_Player5,"default_3")
+	Player_DoNotPrecache(g_Player5, _t_MSD2_Player1)
+	
+	g_Player6 = Setup_Player(5, "$870020", "ork_race", 6) -- Clan Footstompaz - Squiggoth guys
+	Misc_PlayerTeamColor(g_Player6,"default_3")
+	Player_DoNotPrecache(g_Player6, _t_MSD2_Player1)
+	
+	g_Player7 = Setup_Player(6, "$870022", "ork_race", TEAM_NEUTRAL) -- Neutral
+	Misc_PlayerTeamColor(g_Player7,"default_3")
+	Player_DoNotPrecache(g_Player7, _t_MSD2_Player1)
+	
+	g_Player8 = Setup_Player(7, "$690088", "chaos_marine_race", 8) -- formerly Imperial Guard, now Chaos
+	Misc_PlayerTeamColor(g_Player8,"default_6")
+	Player_DoNotPrecache(g_Player8, _t_MSD2_Player8)
+	
+	Misc_ForceAutoSwitchTeamColor (g_Player1, true) 	
+	Misc_ForceAutoSwitchTeamColor (g_Player2, true) 
+	Misc_ForceAutoSwitchTeamColor (g_Player3, true) 
+	Misc_ForceAutoSwitchTeamColor (g_Player4, true) 
+	Misc_ForceAutoSwitchTeamColor (g_Player5, true) 
+	Misc_ForceAutoSwitchTeamColor (g_Player6, true) 
+	Misc_ForceAutoSwitchTeamColor (g_Player7, true) 
+
+	
+	--[[ DEFINE VARIABLES AND TABLES - define any preset values here for later use]]
+	g_firstrun = true
+	g_ClanHeadcrushazBaseTakenOver = false
+	g_ClanKwikMekzBaseTakenOver = false
+	g_ClanRokkitRangazBaseTakenOver = false
+	g_ClanBurnaBoyzBaseTakenOver = false
+	g_ClanFootstompazBaseTakenOver = false
+	g_squiggothscaptured = false
+	g_eldarbasedestroyed = false
+	g_talktotraineryet = false
+	g_trainerwithplayer = false
+	g_cantalktotrainer = true
+	g_squiggothgatesopened = false
+	g_reachgateyet = false
+	g_trainermarkeron = true
+	g_squiggothsarecaptured = false
+	g_eldargatesdown = false
+	
+	g_guard_gate_is_up = true -- false
+	
+	g_burnaz_move_to_crit_point_flag = true
+	g_burnaz_crit_point_reached = false
+	g_rokkit_move_to_crit_point_flag = true
+	g_rokkit_crit_point_reached = false
+	g_stormboyz_moved = false
+	g_stormboyz_jumped = false
+	g_stormboyz_unleashed = false
+	g_gate_stormboyz_moved = false
+	g_gate_stormboyz_jumped = false
+	g_gate_stormboyz_unleashed = false
+	g_trainerdied = false
+	g_trainerfreed = false
+	g_headcrushaz_attack_deployed = false
+	g_kwikmekz_attack_deployed = false
+	g_rokkitrangaz_attack_deployed = false
+	g_burnaboyz_attack_deployed = false
+	g_footstompaz_attack_deployed = false
+	g_gathered_clans = false
+	g_number_of_bases_taken_over = 0
+	g_player_told_is_too_weak = false
+	
+	g_random_raid_origin_away = true
+	
+	g_first_hq_attacked = false
+	
+	g_squiggoths_died = false
+	
+	
+	g_generator_destroyed_count = 0
+	
+	g_destroy_ig_subobjective_count = 0
+	
+	g_pen_gate_open = false
+	
+	g_gorgutzreturn = false
+	
+	g_enable_warboss_loss = false
+	
+	g_generator_original_count = 0
+	
+	g_strategic_points_captured = 0
+		
+	--restrictions to be unrestricted later on in the mission
+	t_ork_weapon_restrictions = {"ork_rokkit_launcha_killakan", "ork_rokkit_launcher_twin_wartrak", "ork_burna_shoota", "ork_burna_slugga", "ork_rokkit_launcha_shoota", "ork_rokkit_launcha_slugga", "ork_big_shoota_shoota", "ork_big_shoota_slugga"}
+	t_ork_building_restrictions = {"ork_bigger_generator", "ork_hq", "ork_mek_shop", "ork_mine_field", "ork_pile_o_guns",} -- "ork_hq", "ork_gork_totem", "ork_boy_hut", "ork_generator",  may be returned
+	t_ork_addon_restrictions = {"ork_gork_totem_addon_1", "ork_gork_totem_addon_2", "ork_hq_addon", "ork_waagh_banner_gunzaddon_2" } --"ork_waagh_banner_gunzaddon", 
+	t_ork_research_restrictions = {"ork_research_stikk_bombs", "ork_power_research_1", "ork_requisition_research_1", "ork_research_big_mek_1", "ork_research_big_mek_2", "ork_research_big_mek_3", "ork_research_bigshoota",
+													"ork_research_bigshoota_2", "ork_research_burna", "ork_research_burna_2", "ork_research_eavy_armor_boyz", "ork_research_eavy_armour", 
+													"ork_research_evenmorechoppy", "ork_research_evenmoredakka", "ork_research_morechoppy", "ork_research_moredakka", "ork_research_powerclaw", 
+													"ork_research_extra_armour", "ork_research_rokkit_launcha", "ork_research_rokkit_launcha_2", "ork_research_speed_boost", "ork_research_speed_boost_stormboyz",
+													"ork_research_tankbustabombs", "ork_research_tougher_Bosses", "ork_research_tougherorks", "ork_research_warboss_ranged_1"}
+	t_ork_unit_restrictions = {"ork_squad_armored_nob", "ork_squad_bad_dok", "ork_squad_killa_kan", "ork_squad_looted_tank", "ork_squad_mek_boy", 
+											"ork_squad_squiggoth", "ork_squad_stormboy", "ork_squad_shoota_boy", "ork_squad_tankbusta", "ork_squad_warboss", "ork_squad_nob"}
+											
+	t_table1 = {"command_icons/stance_burn", "command_icons/stance_hold", "command_icons/stance_cease"}
+--[[ "command_icons/stance_burn" = enabled icon, "command_icons/stance_hold" = disabled icon, "command_icons/stance_cease" = mouseover icon ]]
+	t_table2 = { "$871066", "$871068"}
+--[[ "$830050" = title, "$830051" = description ]]
+
+
+t_player_table = {g_Player1, g_Player2, g_Player3, g_Player4, g_Player5, g_Player6, g_Player7, g_Player8}
+
+t_strategic_points = { 
+	name = {"eg_kwik_capture_point", "eg_burna_capture_point", "eg_rokkit_capture_point", "eg_headcrushaz_capture_point", "eg_footstompaz_capture_point"},
+	marker = {"mkr_kwik_capture", "mkr_burna_capture", "mkr_rokkit_capture", "mkr_headcrushaz_capture", "mkr_footstompaz_capture"},
+	state = {false, false, false, false, false}}
+	
+end
+
+--[[ the OnGameRestore() function is mandatory!, this will only get called after loading a game ]]
+function OnGameRestore()
+	--Rule_AddOneShot(Rule_GameRestore, 1)
+end
+
+function OnLoad()
+
+	if g_pen_gate_open == false then
+		Anim_PlayEGroupAnim(EGroup_FromName("eg_squiggoth_pen_gate2"), "dead")
+	end
+
+
+    if g_pen_gate_open == true then
+		Anim_PlayEGroupAnim(EGroup_FromName("eg_squiggoth_pen_gate2"), "dead")
+	end
+
+	if g_guard_gate_is_up == false then
+		
+		if EGroup_Exists("eg_guard_gate") and EGroup_IsEmpty("eg_guard_gate") == false then
+			EGroup_DeSpawn("eg_guard_gate") -- originally ReSpawn
+		end
+		
+	end
+	
+	Misc_ForceAutoSwitchTeamColor (g_Player1, true) 	
+	Misc_ForceAutoSwitchTeamColor (g_Player2, true) 
+	Misc_ForceAutoSwitchTeamColor (g_Player3, true) 
+	Misc_ForceAutoSwitchTeamColor (g_Player4, true) 
+	Misc_ForceAutoSwitchTeamColor (g_Player5, true) 
+	Misc_ForceAutoSwitchTeamColor (g_Player6, true) 
+	Misc_ForceAutoSwitchTeamColor (g_Player7, true) 
+	
+	--Sound_PlaylistStop(PC_Music )
+	FOW_Reset()
+end
+
+Scar_AddLoad(OnLoad)
+
+--[[
+function Rule_GameRestore()
+	if g_pen_gate_open == true then
+		Anim_PlayEGroupAnim(EGroup_FromName("eg_squiggoth_pen_gate2"), "dead")
+	end
+end]]
+
+
+function CheatClosing()
+
+	Rule_RemoveAll()
+	Util_StartNIS(EVENTS.NIS_Closing)
+
+end
+
+-------------------------------------------------
+--[[ ON INITIALIZATION ]]
+-------------------------------------------------
+
+function OnInit()
+
+	--[[ RESEARCH LEVEL - sets the research level of the mission, locks researches, squads, and buildings for the appropriate mission number DOW specific! ]]
+	Rule_SetResearchLevel( 4 )
+	
+	--[[ NIS PRESETS - turn off event cues, set the viewable space to black (faded out) and preset letterboxing ]]
+	EventCue_Enable(false)
+	Fade_Start( 0, false )	
+	W40k_Letterbox( true, 0 )	
+	
+	--[[ preset the gate ]]
+	Anim_PlayEGroupAnim(EGroup_FromName("eg_squiggoth_pen_gate2"), "dead")
+	EGroup_DeSpawn("eg_squiggoth_pen_gate2")
+	
+	--[[[ presets the end NIS debris]]
+	EGroup_DeSpawn("eg_end_nis_fire")
+	
+	--[[ START THE MUSIC - call the function to load the jukebox with tunes]]
+	Rule_SetupMusicPlaylist()
+	
+	--[[ SET AI - call the function to set the pregame state of the AI ]]
+	Rule_PresetAI()		
+	
+	--[[ START NIS - calls the NIS function located in the MissionName.nis file ]]
+	Util_StartNIS( EVENTS.NIS_Opening ) 	
+	
+	--Rule_AddOneShot(Rule_IE_OpeningSpeech, 0)
+	
+	--[[ GET THE START PLAY MISSION READY TO ROLL ]]
+	Rule_Add( Rule_GameStart )	
+	
+	--[[ Define the OBJECTIVES ]]
+	Objective_TakeOverClanHeadCrushazBase = {title_id = 871000, short_desc_id = 871002, help_tip_id = 871004}
+	Objective_TakeOverClanKwikMekzBase = {title_id = 871006, short_desc_id = 871008, help_tip_id = 871010}
+	Objective_TakeOverClanRokkitRangazBase = {title_id = 871012, short_desc_id = 871014, help_tip_id = 871016}
+	Objective_TakeOverClanBurnaBoyzBase = {title_id = 871018, short_desc_id = 871020, help_tip_id = 871022}
+	
+	--now using numbers from Objective_CapturetheSquiggoths
+	Objective_TakeOverClanFootstompazBase = {title_id = 871036, short_desc_id = 871038, help_tip_id = 871040} -- Objective_TakeOverClanFootstompazBase = {title_id = 871054, short_desc_id = 871056, help_tip_id = 871058}
+	
+	--Objective_CapturetheSquiggoths = {title_id = 871036, short_desc_id = 871038, help_tip_id = 871040}
+	Objective_OpenSquiggothBaseGates = {title_id = 871030, short_desc_id = 871032, help_tip_id = 871034}
+	Objective_Gather_the_Clans = {title_id = 871060, short_desc_id = 871062, help_tip_id = 871064}
+	Objective_FreeTrainer = {title_id = 871070, short_desc_id = 871072, help_tip_id = 871074}
+	Objective_Capture_the_Strategic_Points = {title_id = 871076, short_desc_id = 871078, help_tip_id = 871080}
+	Objective_Capture_the_Critical_Point = {title_id = 871082, short_desc_id = 871084, help_tip_id = 871086}
+	Objective_DestroytheIGBase = {title_id = 871042, short_desc_id = 871044, help_tip_id = 871046}
+	Objective_Destroy_the_Imperial_Field_Command = {title_id = 871100, short_desc_id = 871102, help_tip_id = 871104}
+	Objective_Destroy_the_Imperial_Mechanized_Command = {title_id = 871088, short_desc_id = 871090, help_tip_id = 871092}
+	
+	-- use this to create the Button
+	g_tame_squiggoth_buttonID = Util_AbilityButton_CreateModal(t_table1, t_table2, false)
+	
+	-- Despawning scenery for Closing NIs
+	EGroup_DeSpawn("eg_end_chaos_bodies") -- despawns a group of Chaos bodies that are in use at the end of the mission.  Will be respawned in NIS.
+	
+end
+
+--[[ the -- Scar_AddInit disabled for coop function is mandatory! This registers your init function with scar. ]]
+-- Scar_AddInit disabled for coop
+	
+-------------------------------------------------
+--[[ GAME RESTRICTIONS ]]
+-------------------------------------------------
+
+--[[ Disables, enables, and grants research items ]]
+function Rule_SetResearchLevel( resLevel )
+
+--[[ DoW Specific!!
+	Restrict_SpaceMarines( g_Player1, resLevel )	
+	Unrestrict_ResearchWithAlerts( g_Player1, "marine_requisition_research_2", "none", "none" )
+	Unrestrict_ResearchWithAlerts( g_Player1, "marine_power_research_2", "none", "none" )		
+]]
+
+end
+
+-------------------------------------------------
+--[[ MUSIC ]]
+-------------------------------------------------
+--[[
+function Playlist_Manager( channel, tracks, rand, silence)
+	--[[ clear the ambient playlist ]]
+	Sound_PlaylistClear( channel )
+	for i = 1, table.getn(tracks) do
+		--[[ add tracks to the playlist ]]
+		Sound_PlaylistAddTrack( channel, tracks[i] )
+	end
+    --[[ mark these tracks to play randomly ]]
+    Sound_PlaylistSetorder( channel, rand )
+    --[[ add 5 to 10 seconds silence between tracks ]]
+    Sound_PlaylistSetSilence( channel, silence[1], silence[2] )	
+end]]
+
+function Rule_SetupMusicPlaylist()
+
+	t_end_music = {"stinger_msd2_orksvictory", "music_msd2_orch"}
+
+	t_ambient = {"Snowy_wind_2" }
+	Playlist_Manager( PC_Ambient, t_ambient, true , true, {5, 10})
+	
+end
+
+
+-------------------------------------------------
+--[[ PRESET AI ]]
+-------------------------------------------------
+
+function Rule_PresetAI()
+	
+	Cpu_EnableAll(false)	
+	
+end
+
+-------------------------------------------------
+--[[ START PLAY ]]
+-------------------------------------------------
+
+--[[ NOW TO KICK OFF THE ACTUAL MISSION ONCE THE OPENING NIS IS DONE ]]
+
+function Rule_GameStart()
+
+	if g_firstrun then
+		
+
+		--[[ set resources ]]
+		Player_SetResource(g_Player1, RT_Requisition, 1500)
+		Player_SetResource(g_Player1, RT_Power, 1500)
+		
+		--[[ move the warboss out and start up the initial IG forces and the Orks]] 
+		--IG replaced with Chaos forces at the last minute during QAV actually, but IG names still kept.  Incorrect usage, yes, but we had no time to edit the functions 
+		--and variable names.
+		
+		Rule_Player_Army_Kickoff()
+		Rule_Ork_Army_Kickoff()
+		Rule_IG_Army_Kickoff()
+		
+		--[[ DIFFICULTY LEVEL - gets the difficulty level from the UI and passes it into the function]]
+		Rule_SetDifficultyLevel( Difficulty_Get() )
+		
+		--[[ Get the AI doing whatever after the NIS is over ]]
+		Rule_StartAI()
+				
+		g_firstrun = false
+
+		
+	elseif Event_IsAnyRunning() == false then		
+		
+		--[[mechanics & etc. are initiated here.  most of these are sgroup population trackers and functions to tell units to go where]]
+		Rule_AddOneShot(Rule_ClanHeadcrushazBase_Beacon_Kickoff,1)
+		
+		--[[Check for activation of beacons at other bases]]
+		Rule_AddOneShot(Rule_Other_Bases_Beacon_Check_Kickoff, 2)
+		
+		--[[Initializes check for squiggoth gate, generator objective activation, and making the IG (now chaos) gate move up]]
+		Rule_AddOneShot(Rule_Other_Checks, 2)
+		
+		--[[Checks for the activation of the beacon at the first base, before all the other bases]]
+		Rule_AddInterval(Rule_ClanHeadcrushazBase_Beacon_Check, 1)
+		
+		--[[Causes orks at the first base to rush to their banner and defend them]]
+		Rule_AddInterval(Rule_ClanHeadcrashazBase_Defense, 1)
+		
+		--[[Tracks Gorgutz's respawning after getting killed]]
+		Rule_AddInterval(Rule_Gorgutz_Track, 1)
+		
+		--[[Starts the check to see if the first base is taken over, and if so do all the things that need to be done when the base is taken over]]
+		Rule_AddInterval(Rule_ClanHeadcrushazBaseTakeOverCheck, 1)
+		
+		--[[Starts the function that controls the meeting with the trainer]]
+		Rule_AddInterval(Rule_MeetTrainer, 1)
+		
+		--[[Adds rule to reveal squiggoth base when the player is near generators]]
+		Rule_AddInterval(Rule_RevealSquiggothBase, 2)
+	
+		--[[Adds a rule to generate stormboys to attack the player]]
+		Rule_AddInterval(Rule_Gate_Stormboyz_Control, 1)
+		 
+		--[[Adds a rule to check and see if the player has attacked the HQ at the first base]]
+		Rule_AddInterval(Rule_First_HQ_Track, 2)
+		
+		
+		--Rule_AddInterval(Rule_Outer_Bases_Taken_Over_Autosave_Check, 1)
+		
+		--[[ Set up a Win Check ]]
+		Rule_AddInterval(Rule_EndGameWin, 1)
+		
+		--[[ Set up a Lose Check ]]
+		Rule_AddInterval(Rule_EndGameLose, 1)
+		
+		--[[ Assigning objectives]]
+		
+		Rule_AddInterval(Rule__Objective_Gather_the_Clans, 1)  -- initial objectives.  Others are added later
+		Rule_AddInterval(Rule__Objective_Capture_the_Critical_Point, 1) -- objective to capture critical points
+		Rule_AddInterval(Rule__Objective_Capture_the_Strategic_Points, 1) -- objective to capture strategic points
+		
+		-- counts how many strategic points are captured to dynamically update the count so that the correct number of strategic points left to capture for the strategic point objective are displayed
+		Rule_AddIntervalDelay(Rule_Strategic_Point_Check, 1, 1) 
+		
+		--[[ Save as soon as the opening NIS is over ]]
+		Rule_Add(Rule_Autosave_MissionStart)
+		
+		--[[ Show an Intel Event]]
+		
+		Rule_AddOneShot(Rule_IE_Base_Takeover_Explained, 4)
+		
+		--[[ Clean up ]]
+		Rule_Remove(Rule_GameStart)
+		
+	end
+	
+end
+
+-------------------------------------------------
+--[[ DIFFICULTY ]]
+-------------------------------------------------
+
+function Rule_SetDifficultyLevel( difficultyLevel )
+	
+	--Difficulty_SetForAll( difficultyLevel )
+	
+	Difficulty_SetForPlayer( g_Player8, difficultyLevel ) -- for Chaos Race... All other players eventually get switched to the player
+	
+	
+--[[ Types of things that can me done	include: 
+a) adding resource values
+b) changing variables for the number of starting units a player recieves 
+b) or even activating new objectives (although we refrained from this in DoW as the increased testing requirements it dictates)]]
+
+	-- easy
+	if difficultyLevel == DIFFICULTY_EASY then
+--		Cpu_SetDifficulty( g_Player2, AD_Standard )
+	-- medium
+	elseif difficultyLevel == DIFFICULTY_NORMAL then
+	-- hard
+	elseif difficultyLevel == DIFFICULTY_HARD then
+	end
+
+--]]	
+
+end
+
+
+-------------------------------------------------
+--[[ AI ]]
+-------------------------------------------------
+
+function Rule_StartAI()
+	
+	Cpu_EnableAll(false)	
+
+end
+
+-------------------------------------------------
+--[[ CORE GAME ]]
+-------------------------------------------------
+
+-------------------------------------------------
+--[[ PLAYER ARMY ]]
+
+function Rule_Player_Army_Kickoff()
+	
+	
+	-- Gorgutz and his bodyguard are generated in NIS.  See Opening NIS for more details in MSD2.NIS
+
+	--restrict technologies and units
+	Player_RestrictBuildingList(g_Player1, t_ork_building_restrictions) -- restricts buildings player can use
+	Player_RestrictAddOnList(g_Player1, t_ork_addon_restrictions) -- restricts add-ons player can use
+	Player_RestrictResearchList(g_Player1, t_ork_research_restrictions) -- restricts units a player can use
+	Player_RestrictSquadList(g_Player1, t_ork_unit_restrictions) -- restricts units a player can use
+	
+	--initializes weapon restrictions
+	for i = 1, table.getn(t_ork_weapon_restrictions) do 
+		Player_RestrictWeapon(g_Player1, t_ork_weapon_restrictions[i]) --  restricts certain weapons to be unlocked later
+	end
+	
+end
+
+
+
+
+--[[Ork Factions Creation]]
+function Rule_Ork_Army_Kickoff()
+
+	EGroup_ForceAddOn("eg_upgrade_banners", "ork_waagh_banner_gunzaddon" )
+	
+	-- HeadCrushaz Start
+	Util_CreateSquadsAtMarkerEx(g_Player2, "sg_headcrushaz_boyz1", "ork_squad_slugga", "mkr_grot_spawn", 1, 6)
+	Cmd_SetStance("sg_headcrushaz_boyz1", STANCE_StandGround)
+	Util_CreateSquadsAtMarkerEx(g_Player2, "sg_headcrushaz_grotz1", "ork_squad_grot", "mkr_grot_spawn", 1, 4)
+	Util_CreateSquadsAtMarkerEx(g_Player2, "sg_headcrushaz_grotz2", "ork_squad_grot", "mkr_grot_spawn2", 1, 4)
+	Util_CreateSquadsAtMarkerEx(g_Player2, "sg_headcrushaz_boyz2", "ork_squad_slugga", "mkr_headcrushaz_spawn", 1, 6)
+	Cmd_SetStance("sg_headcrushaz_boyz2", STANCE_StandGround)
+	
+	-- Kwik Mekz Start
+	Util_CreateSquadsAtMarker(g_Player3, "sg_kwik_boyz1", "ork_squad_killa_kan", "mkr_kwikmekz_spawn", 1)
+	Util_CreateSquadsAtMarker(g_Player3, "sg_kwik_boyz2", "ork_squad_wartrak", "mkr_kwikmekz_spawn", 2)
+	Util_CreateSquadsAtMarkerEx(g_Player3, "sg_kwik_boyz3", "ork_squad_slugga", "mkr_kwikmekz_spawn", 1, 4)
+	Util_CreateSquadsAtMarkerEx(g_Player3, "sg_kwik_grotz", "ork_squad_grot", "mkr_kwikmekzbase", 1, 6)
+	Util_CreateSquadsAtMarkerEx(g_Player3, "sg_kwik_boyz_base_defense", "ork_squad_shoota_boy", "mkr_kwikmekz_spawn", 1, 6)
+	
+	-- Burna Boyz Start
+	Util_CreateSquadsAtMarkerEx(g_Player5, "sg_burna_grotz1", "ork_squad_grot", "mkr_burna_boyz_spawn1", 1, 4)
+	
+	Util_CreateSquadsAtMarkerEx(g_Player5, "sg_burna_boyz1", "ork_squad_slugga", "mkr_burna_boyz_spawn1", 1, 4)
+		for i = 1, SGroup_Count(SGroup_FromName("sg_burna_boyz1")) do
+			Squad_ForceUpgradeWeapons(SGroup_GetSpawnedSquadAt(SGroup_FromName("sg_burna_boyz1"), i), "ork_burna_slugga", 3)
+		end
+	Util_CreateSquadsAtMarkerEx(g_Player5, "sg_burna_boyz2", "ork_squad_slugga", "mkr_burna_boyz_spawn2", 1, 4)
+		for i = 1, SGroup_Count(SGroup_FromName("sg_burna_boyz2")) do
+			Squad_ForceUpgradeWeapons(SGroup_GetSpawnedSquadAt(SGroup_FromName("sg_burna_boyz2"), i), "ork_burna_slugga", 3)
+		end
+	
+	Util_CreateSquadsAtMarkerEx(g_Player5, "sg_burna_boyz2b", "ork_squad_shoota_boy", "mkr_burna_boyz_spawn2", 1, 4)
+			
+	Util_CreateSquadsAtMarkerEx(g_Player5, "sg_burna_bodyguard", "ork_squad_slugga", "mkr_burna_boyz_spawn3", 1, 4)
+		for i = 1, SGroup_Count(SGroup_FromName("sg_burna_bodyguard")) do
+			Squad_ForceUpgradeWeapons(SGroup_GetSpawnedSquadAt(SGroup_FromName("sg_burna_bodyguard"), i), "ork_burna_slugga", 3)
+		end
+	Util_CreateSquadsAtMarkerEx(g_Player5, "sg_burna_boyz3", "ork_squad_slugga", "mkr_clanburnaboyzbase", 1, 4)
+		for i = 1, SGroup_Count(SGroup_FromName("sg_burna_boyz3")) do
+			Squad_ForceUpgradeWeapons(SGroup_GetSpawnedSquadAt(SGroup_FromName("sg_burna_boyz3"), i), "ork_burna_slugga", 3)
+		end
+	
+	
+	-- Rokkit Rangaz Start
+	Util_CreateSquadsAtMarkerEx(g_Player4, "sg_rokkit_boyz1", "ork_squad_tankbusta", "mkr_rokkit_rangaz_spawn1", 1, 7)
+	Util_CreateSquadsAtMarkerEx(g_Player4, "sg_rokkit_boyz2", "ork_squad_tankbusta", "mkr_rokkit_rangaz_spawn2", 1, 7)
+	Util_CreateSquadsAtMarkerEx(g_Player4, "sg_rokkit_boyz3", "ork_squad_tankbusta", "mkr_rokkit_rangaz_spawn3", 1, 8)
+	Util_CreateSquadsAtMarkerEx(g_Player4, "sg_rokkit_boyz_basedefense", "ork_squad_slugga", "mkr_rokkit_rangaz_spawn3", 1, 12)
+	for n = 1, 2 do
+		for i = 1, SGroup_Count(SGroup_FromName("sg_rokkit_boyz"..n)) do
+			Squad_ForceUpgradeWeapons(SGroup_GetSpawnedSquadAt(SGroup_FromName("sg_rokkit_boyz"..n), i), "ork_rokkit_launcha_tankbusta", 4)
+		end
+	end
+	
+	-- Squiggoth Base Start (Footstompaz)
+	g_generator_original_count = EGroup_Count(EGroup_FromName("eg_squiggothbasegenerators"))
+	
+	Util_CreateSquadsAtMarkerEx(g_Player6, "sg_footstompaz1", "ork_squad_shoota_boy", "mkr_footstompaz_spawn1", 2, 15)
+	Util_CreateSquadsAtMarkerEx(g_Player6, "sg_footstompaz2", "ork_squad_shoota_boy", "mkr_footstompaz_spawn2", 1, 15) -- give burnas
+	Util_CreateSquadsAtMarkerEx(g_Player6, "sg_footstompaz3", "ork_squad_shoota_boy", "mkr_footstompaz_spawn3", 1, 15) -- give rockets
+	Util_CreateSquadsAtMarker(g_Player6, "sg_footstompaz4", "ork_squad_killa_kan", "mkr_footstompaz_spawn1", 2)
+	Util_CreateSquadsAtMarker(g_Player6, "sg_footstompaz5", "ork_squad_looted_tank", "mkr_footstompaz_spawn2", 1)
+	Util_CreateSquadsAtMarkerEx(g_Player6, "sg_footstompaz_nobz", "ork_squad_nob", "mkr_footstompaz_spawn1", 1, 5) 
+	foodforsquiggothsID1 = Util_CreateSquadsAtMarkerEx(g_Player6, "sg_clanfootstompazleader", "ork_squad_armored_nob", "mkr_clanfootstompazbossspawn", 1, 1)	
+	SGroup_SetAvgHealth( "sg_clanfootstompazleader", 200.0 )
+			
+	squiggothsID0 = SGroup_CreateIfNotFound("sg_squiggoths")
+	squiggothsID1 = Util_CreateSquadsAtMarker(g_Player7, "sg_squiggoth1", "ork_squad_squiggoth", "mkr_squiggothspawn1", 1) --squiggoths to be captured
+	squiggothsID2 = Util_CreateSquadsAtMarker(g_Player7, "sg_squiggoth2", "ork_squad_squiggoth", "mkr_squiggothspawn2", 1)
+	fodderID0 = Util_CreateSquadsAtMarkerEx(g_Player6, "sg_fodder", "ork_squad_grot", "mkr_fodderspawn", 1, 20)
+	SGroup_AddGroup(squiggothsID0, squiggothsID1)
+	SGroup_AddGroup(squiggothsID0, squiggothsID2)
+	EGroup_SetHealthInvulnerable("eg_orkgates", true )
+	
+	EGroup_ForceAddOn( "eg_ork_hq_group", "ork_hq_addon")
+	
+	--critical point defenders
+	Util_CreateSquadsAtMarkerEx(g_Player6, "sg_critical_point_defenders", "ork_squad_slugga", "mkr_critical_defenders", 2, 6)
+		
+	--stormboyz to defend generators
+	Util_CreateSquadsAtMarkerEx(g_Player6, "sg_footstompaz_stormboyz", "ork_squad_stormboy", "mkr_generator_stormboyz_spawn", 1, 6)
+	
+	--stormboyz to defend gates
+	Util_CreateSquadsAtMarkerEx(g_Player6, "sg_gate_footstompaz_stormboyz", "ork_squad_stormboy", "mkr_gate_stormboyz_spawn", 1, 4)
+
+
+	-- trainer and squiggoth generation
+	EGroup_SetHealthInvulnerable("eg_trainer_obstacle", true ) -- sets trainer obstacle to be invulnerable.  Will be made vulnerable once gates are down
+	
+	Util_CreateSquadsAtMarker(g_Player7, "sg_trainer", "ork_squad_bad_dok_sp_trainer", "mkr_trainerlocation", 1)
+	
+	local mod_trainerarmourincrease = Modifier_Create(MAT_EntityType, "armour_modifier", MUT_Multiplication, false, 2, "ork_bad_dok_sp_trainer")
+	g_mod_trainerarmourincrease = Modifier_ApplyToPlayer( mod_trainerarmourincrease, g_Player7)
+	local mod_trainerhealthincrease = Modifier_Create(MAT_EntityType, "health_maximum_modifier", MUT_Multiplication, false, 4, "ork_bad_dok_sp_trainer")
+	g_mod_trainerhealthincrease = Modifier_ApplyToPlayer( mod_trainerhealthincrease, g_Player7)	
+	local mod_squiggotharmourincrease = Modifier_Create(MAT_EntityType, "armour_modifier", MUT_Multiplication, false, 2.5, "ork_squiggoth") --4.5
+	g_mod_squiggotharmourincrease = Modifier_ApplyToPlayer( mod_squiggotharmourincrease, g_Player7)
+	local mod_squiggothhealthincrease = Modifier_Create(MAT_EntityType, "health_maximum_modifier", MUT_Multiplication, false, 2, "ork_squiggoth") --4
+	g_mod_squiggothhealthincrease = Modifier_ApplyToPlayer( mod_squiggothhealthincrease, g_Player7)	
+	local mod_squiggotharmourincrease = Modifier_Create(MAT_EntityType, "armour_modifier", MUT_Multiplication, false, 2.5, "ork_squiggoth") --4.5
+	g_mod_squiggotharmourincrease = Modifier_ApplyToPlayer( mod_squiggotharmourincrease, g_Player2)
+	local mod_squiggothhealthincrease = Modifier_Create(MAT_EntityType, "health_maximum_modifier", MUT_Multiplication, false, 2, "ork_squiggoth") --4
+	g_mod_squiggothhealthincrease = Modifier_ApplyToPlayer( mod_squiggothhealthincrease, g_Player2)	
+		
+	local mod_trainerarmourincrease = Modifier_Create(MAT_EntityType, "armour_modifier", MUT_Multiplication, false, 2, "ork_bad_dok_sp_trainer")
+	g_mod_trainerarmourincrease = Modifier_ApplyToPlayer( mod_trainerarmourincrease, g_Player1)
+	local mod_trainerhealthincrease = Modifier_Create(MAT_EntityType, "health_maximum_modifier", MUT_Multiplication, false, 4, "ork_bad_dok_sp_trainer")
+	g_mod_trainerhealthincrease = Modifier_ApplyToPlayer( mod_trainerhealthincrease, g_Player1)	
+	local mod_squiggotharmourincrease = Modifier_Create(MAT_EntityType, "armour_modifier", MUT_Multiplication, false, 2.5, "ork_squiggoth") --4.5
+	g_mod_squiggotharmourincrease = Modifier_ApplyToPlayer( mod_squiggotharmourincrease, g_Player1)
+	local mod_squiggothhealthincrease = Modifier_Create(MAT_EntityType, "health_maximum_modifier", MUT_Multiplication, false, 2, "ork_squiggoth") --4
+	g_mod_squiggothhealthincrease = Modifier_ApplyToPlayer( mod_squiggothhealthincrease, g_Player1)	
+	
+end
+
+
+--[[ Tracks Gorgutz ]]
+
+function Rule_Gorgutz_Track()
+	
+	local blueprinttable = Util_MakeBlueprintTable("ork_squad_warboss")
+	
+	--[[ check to see if the group is empty AND if the boolean has been returned to false - this prevents duplicate rule adds ]]
+	if g_gorgutzreturn ~= true and SGroup_Exists("sg_gorgutz") and ( SGroup_IsEmpty("sg_gorgutz") or SGroup_ContainsBlueprints( "sg_gorgutz", blueprinttable, false) == false) then
+		
+		--[[ prevents duplicate rule adds ]]
+		g_gorgutzreturn = true
+		
+		--[[ 6 second delay, keeps it from being instantaneous ]]
+		Rule_AddOneShot(Rule_Gorgutz_Return, 6)
+		
+	end
+
+end
+ 
+
+function Rule_Gorgutz_Return()
+	-- if the NIS has already respawned gorgutz then reset the flag and just return
+	if SGroup_IsEmpty("sg_gorgutz") == false then
+		g_gorgutzreturn = false
+		return
+	end
+
+	--[[ recreate the unit ]]
+	if g_ClanFootstompazBaseTakenOver == false then -- if the squiggoth base has NOT been taken over yet...
+		
+		playersgroupID1 = Util_CreateSquadsAtMarker(g_Player1, "sg_gorgutz", "ork_squad_warboss", "mkr_playerstart", 1)
+		
+	elseif g_ClanFootstompazBaseTakenOver == true then  --if the squiggoth base HAS been taken over
+		
+		playersgroupID1 = Util_CreateSquadsAtMarker(g_Player1, "sg_gorgutz", "ork_squad_warboss", "mkr_SquiggothBase", 1)
+		
+	end
+	--[[ play the fx ]]
+	World_FXEventSquad("data:Art/Events/Unit_Upgrade_Morale_FX/Reinforce_Trooper", SGroup_FromName("sg_gorgutz"))
+	
+	--[[ reset the flag ]]
+	g_gorgutzreturn = false
+	
+	--[[ if no messages have played recently, play the Intel Event - this keeps messages from flooding the player ]]
+	
+	if Event_TimeSinceLast() > 10 then
+		
+		local l_random_line_spoken = World_GetRand(1, 2)
+		
+		if l_random_line_spoken == 1 then
+			Rule_AddOneShot(Rule_IE_Gorgutz_Returns, 0)
+		elseif l_random_line_spoken == 2 then
+			Rule_AddOneShot(Rule_IE_Gorgutz_Returns2, 0)
+		end
+		
+	end
+	EventCue_DoEvent( "recruit_commander", "/Races/Shared/Upgrade_weapon", "$42890", "$42892" )
+	
+end
+
+function Rule_Ork_Army_Track() -- tracks ork army for critical point takeover
+	if (SGroup_Exists("sg_rokkit_boyz3") == true) and (SGroup_IsEmpty("sg_rokkit_boyz3") == true) and (g_ClanRokkitRangazBaseTakenOver == false) then
+		Util_CreateSquadsAtMarkerEx(g_Player4, "sg_rokkit_boyz3", "ork_squad_tankbusta", "mkr_rokkit_rangaz_spawn3", 2, 8)
+		for i = 1, SGroup_Count(SGroup_FromName("sg_rokkit_boyz3")) do
+			Squad_ForceUpgradeWeapons(SGroup_GetSpawnedSquadAt(SGroup_FromName("sg_rokkit_boyz3"), i), "ork_rokkit_launcha_shoota", 3)
+		end
+	end
+	
+	if (SGroup_Exists("sg_burna_boyz3") == true) and (SGroup_IsEmpty("sg_burna_boyz3") == true) and (g_ClanBurnaBoyzBaseTakenOver == false) then
+		Util_CreateSquadsAtMarkerEx(g_Player5, "sg_burna_boyz3", "ork_squad_slugga", "mkr_burnaboyz_spawn", 1, 8)
+		for i = 1, SGroup_Count(SGroup_FromName("sg_burna_boyz3")) do
+			Squad_ForceUpgradeWeapons(SGroup_GetSpawnedSquadAt(SGroup_FromName("sg_burna_boyz3"), i), "ork_burna_slugga", 3)
+		end
+	end
+	
+	if (SGroup_Exists("sg_kwik_boyz3") == true) and (SGroup_IsEmpty("sg_kwik_boyz3") == true) and (g_ClanKwikMekzBaseTakenOver == false) then
+		Util_CreateSquadsAtMarkerEx(g_Player3, "sg_kwik_boyz3", "ork_squad_shoota_boy", "mkr_kwikboyz_spawn3", 1, 8)
+	end
+	
+	if (g_ClanRokkitRangazBaseTakenOver == true) and (g_ClanBurnaBoyzBaseTakenOver == true) and (g_ClanKwikMekzBaseTakenOver == true) then
+		Rule_Remove(Rule_Ork_Army_Track)
+	end
+end
+
+
+function Rule_First_HQ_Track() -- tracks to see if the first HQ is under attack
+	if g_first_hq_attacked == false then 
+				
+		if EGroup_IsUnderAttackByPlayer("eg_headcrushaz_grot_spawn_building", true, g_Player1) then
+			g_first_hq_attacked = true
+			Rule_AddOneShot(Rule_IE_Stop_Attacking_HQ, 0)
+		end
+	elseif g_first_hq_attacked == true then
+		Rule_Remove(Rule_First_HQ_Track)
+	end
+end
+
+
+function Rule_IG_Army_Kickoff() -- IG spawned
+
+	-- initial defenders
+	Util_CreateSquadsAtMarkerEx(g_Player8, "sg_ig_wall_defenders", "chaos_squad_cultist", "mkr_ig_wall_defenders", 1, 6)
+	Util_CreateSquadsAtMarkerEx(g_Player8, "sg_ig_kasrkin_wall_defenders", "chaos_marine_squad", "mkr_ig_wall_defenders", 1, 6)
+	Util_CreateSquadsAtMarker(g_Player8, "sg_russ1", "chaos_squad_predator", "mkr_ig_soldier_spawn2", 2)
+	Util_CreateSquadsAtMarker(g_Player8, "sg_wall_sniper", "chaos_squad_sorcerer", "mkr_ig_soldier_spawn2", 1)
+	Util_CreateSquadsAtMarker(g_Player8, "sg_wall_sentinels", "chaos_squad_raptor", "mkr_ig_wall_defenders", 2)
+	Util_CreateSquadsAtMarkerEx(g_Player8, "sg_ig_expeditionary_force_2", "chaos_squad_cultist", "mkr_ig_expeditionary_force_spawn", 1, 1)
+	Util_CreateSquadsAtMarkerEx(g_Player8, "sg_ig_expeditionary_force", "chaos_squad_cultist", "mkr_ig_expeditionary_force_spawn", 1, 8)
+	
+	Cmd_AttackMoveMarker("sg_ig_expeditionary_force", "mkr_ig_move")
+	--EGroup_DeSpawn("eg_guard_gate")
+	
+end	
+
+
+
+function Rule_IG_Army_After_Squiggoths_Captured_Kickoff() -- IG spawned after the gates are taken over
+
+	for i = 1,5 do -- defenders in the gap in the wall
+		for n = 1,3 do 
+		Util_CreateSquadsAtMarkerEx(g_Player8, "sg_ig_defenders"..i.."number"..n, "chaos_squad_cultist", "mkr_ig_soldier_spawn"..i, 1, 4)
+		Util_CreateSquadsAtMarkerEx(g_Player8, "sg_ig_kasrkin_defenders"..i, "chaos_marine_squad", "mkr_ig_soldier_spawn"..i, 1, 4)
+		end
+	end
+
+	for i = 1,5 do -- city defenders
+		Util_CreateSquadsAtMarkerEx(g_Player8, "sg_ig_city_defenders"..i, "chaos_squad_cultist", "mkr_ig_city_spawn"..i, 2, 6)
+	end
+	
+	--Util_CreateSquadsAtMarker(g_Player8, "sg_sentinels1", "guard_squad_sentinel", "mkr_ig_soldier_spawn1", 1)
+	Util_CreateSquadsAtMarker(g_Player8, "sg_sentinels2", "chaos_squad_raptor", "mkr_ig_soldier_spawn4", 1)
+	Util_CreateSquadsAtMarker(g_Player8, "sg_sentinels3", "chaos_squad_raptor", "mkr_ig_city_spawn6", 2)
+	
+	Util_CreateSquadsAtMarker(g_Player8, "sg_russ2", "chaos_squad_predator", "mkr_russ2", 1)
+	Util_CreateSquadsAtMarker(g_Player8, "sg_russ3", "chaos_squad_predator", "mkr_ig_city_spawn3", 1)
+	Util_CreateSquadsAtMarker(g_Player8, "sg_sniper1", "chaos_squad_sorcerer", "mkr_sniper1", 1)
+	Util_CreateSquadsAtMarker(g_Player8, "sg_sniper2", "chaos_squad_sorcerer", "mkr_sniper2", 1)
+	
+	Rule_AddOneShot(Rule_IG_Army_After_Squiggoths_Captured_Delayed_Deployment, 45)
+	
+end
+
+
+
+function Rule_IG_Army_After_Squiggoths_Captured_Delayed_Deployment()
+	
+	Util_CreateSquadsAtMarkerEx(g_Player8, "sg_ig_incursion1", "chaos_squad_cultist", "mkr_ig_city_spawn4", 1, 6)
+	Cmd_AttackMoveMarker("sg_ig_incursion1", "mkr_ig_troop_destination2")
+	
+	Util_CreateSquadsAtMarkerEx(g_Player8, "sg_ig_incursion2", "chaos_squad_cultist", "mkr_ig_city_spawn4", 1, 6)
+	
+	if SGroup_Exists("sg_ig_city_defenders2") and SGroup_IsEmpty("sg_ig_city_defenders2") == false then
+		Cmd_AttackMoveMarker("sg_ig_city_defenders2", "mkr_ig_troop_destination1")
+	end
+	
+end
+
+----------
+
+--[[Check to see if first base is taken over and assigns the takeover of the other 4 bases]]
+
+function Rule_ClanHeadcrushazBase_Beacon_Kickoff()
+	--g_headcrushaz_waaagh_banner_beaconID = Util_CreateBeaconMarker_Red("mkr_headcrushaz_banner")
+end
+
+
+function Rule_Other_Bases_Beacon_Check_Kickoff()
+
+	Rule_AddInterval(Rule_KwikMekz_Beacon_Check, 1)
+	Rule_AddInterval(Rule_BurnaBoyz_Beacon_Check, 1)
+	Rule_AddInterval(Rule_RokkitRangaz_Beacon_Check, 1)
+	
+end
+
+function Rule_Other_Checks()
+	
+	Rule_AddInterval(Rule_SquiggothGatesCheck, 1)
+	Rule_AddInterval(Rule_Generator_Objective_Activation, 3)		
+
+end
+
+
+function Rule_ClanHeadcrushazBase_Beacon_Check()
+		
+		Rule_AddInterval(Rule__Objective_TakeOverClanHeadCrushazBase, 1) -- initial objectives.  Others are added later
+		FOW_RevealMarker("mkr_ClanHeadCrushaz", 60)
+		Rule_Remove(Rule_ClanHeadcrushazBase_Beacon_Check)
+		
+end
+
+function Rule_ClanHeadcrashazBase_Defense()
+	
+	if EGroup_GetAvgHealth("eg_headcrushaz_banner") < 0.8 then
+		
+		for i = 1, 2 do
+			
+			if SGroup_Exists("sg_headcrushaz_boyz"..i) and SGroup_IsEmpty("sg_headcrushaz_boyz"..i) == false then
+				Cmd_SetStance("sg_headcrushaz_boyz"..i, STANCE_Hold)
+				Cmd_MoveToMarker("sg_headcrushaz_boyz"..i, "mkr_headcrushaz_banner")
+			end
+			
+		end
+		
+		Rule_Remove(Rule_ClanHeadcrashazBase_Defense)
+		
+	end
+	
+end
+
+
+function Rule_ClanHeadcrushazBaseTakeOverCheck()
+	
+	if (g_ClanHeadcrushazBaseTakenOver == true) then
+		
+		Player_AddResource(g_Player1, RT_Requisition, 1000 )
+		Player_AddResource(g_Player1, RT_Power, 200 )
+		
+		Sound_PlayStinger("music_ork_theme")
+		
+		Rule_AddInterval(Rule_Raid_Focus, 5)
+		
+		Rule_Remove(Rule_ClanHeadcrushazBaseTakeOverCheck)
+		
+	end
+	
+end
+
+function Rule_KwikMekz_Beacon_Check()
+	
+	local pos1 = Marker_GetPosition(Marker_FromName("mkr_kwikmekz_beacon1", "basic_marker"))
+	local pos2 = Marker_GetPosition(Marker_FromName("mkr_kwikmekz_beacon2", "basic_marker"))
+	Player_GetAllSquadsNearPos(g_Player1 , "sg_near_kwikmekz_beacon1", pos1, 25)
+	Player_GetAllSquadsNearPos(g_Player1 , "sg_near_kwikmekz_beacon2", pos2, 25)
+		
+	if Prox_AnySquadNearMarker("sg_near_kwikmekz_beacon1", "mkr_kwikmekz_beacon1") then
+		
+		Util_Ping_LoopingMkr("ping_kwikmekz", "mkr_kwikmekzbase")
+		g_kwikmekz_waaagh_banner_beaconID = Util_CreateBeaconMarker_Red("mkr_kwikmekz_banner")
+		Rule_AddInterval(Rule__Objective_TakeOverClanKwikMekzBase, 1) 
+		Rule_AddOneShot(Rule_IE_KwikMekz_Objective_Notify, 0)
+		FOW_RevealMarker("mkr_kwikmekzbase", 60)
+		Rule_Remove(Rule_KwikMekz_Beacon_Check)
+		
+	elseif Prox_AnySquadNearMarker("sg_near_kwikmekz_beacon2", "mkr_kwikmekz_beacon2") then
+		
+		Util_Ping_LoopingMkr("ping_kwikmekz", "mkr_kwikmekzbase")
+		g_kwikmekz_waaagh_banner_beaconID = Util_CreateBeaconMarker_Red("mkr_kwikmekz_banner")
+		Rule_AddInterval(Rule__Objective_TakeOverClanKwikMekzBase, 1) 
+		Rule_AddOneShot(Rule_IE_KwikMekz_Objective_Notify, 0)
+		FOW_RevealMarker("mkr_kwikmekzbase", 60)
+		Rule_Remove(Rule_KwikMekz_Beacon_Check)
+		
+	end
+	
+	if SGroup_Exists("sg_near_kwikmekz_beacon1") then
+		SGroup_Destroy("sg_near_kwikmekz_beacon1")
+	end	
+	
+	if 	SGroup_Exists("sg_near_kwikmekz_beacon2") then
+		SGroup_Destroy("sg_near_kwikmekz_beacon2")
+	end
+	
+end
+
+function Rule_BurnaBoyz_Beacon_Check()
+	
+	local pos = Marker_GetPosition(Marker_FromName("mkr_burnaboyz_beacon", "basic_marker"))
+	
+	Player_GetAllSquadsNearPos(g_Player1 , "sg_near_burnaboyz_beacon", pos, 25)
+	
+	if Prox_AnySquadNearMarker("sg_near_burnaboyz_beacon", "mkr_burnaboyz_beacon") then
+		
+		Util_Ping_LoopingMkr("ping_burnaz", "mkr_clanburnaboyzbase")
+		g_burnaboyz_waaagh_banner_beaconID = Util_CreateBeaconMarker_Red("mkr_burnaboyz_banner")
+		
+		Rule_AddInterval(Rule__Objective_TakeOverClanBurnaBoyzBase, 1) -- initial objectives.  Others are added later
+		Rule_AddOneShot(Rule_IE_BurnaBoyz_Objective_Notify, 0)
+		FOW_RevealMarker("mkr_clanburnaboyzbase", 60)
+		Rule_Remove(Rule_BurnaBoyz_Beacon_Check)
+	end
+	
+	SGroup_Destroy("sg_near_burnaboyz_beacon")
+end
+
+function Rule_RokkitRangaz_Beacon_Check()
+	
+	local pos1 = Marker_GetPosition(Marker_FromName("mkr_rokkitrangaz_beacon1", "basic_marker"))
+	Player_GetAllSquadsNearPos(g_Player1 , "sg_near_rokkitrangaz_beacon1", pos1, 25)
+	local pos2 = Marker_GetPosition(Marker_FromName("mkr_rokkitrangaz_beacon2", "basic_marker"))
+	Player_GetAllSquadsNearPos(g_Player1 , "sg_near_rokkitrangaz_beacon2", pos2, 25)
+	
+	if Prox_AnySquadNearMarker("sg_near_rokkitrangaz_beacon1", "mkr_rokkitrangaz_beacon1") then
+		
+		Util_Ping_LoopingMkr("ping_rokkitrangaz", "mkr_rokkitrangazbase")
+		g_rokkitrangaz_waaagh_banner_beaconID = Util_CreateBeaconMarker_Red("mkr_rokkitrangaz_banner")
+		
+		Rule_AddInterval(Rule__Objective_TakeOverClanRokkitRangazBase, 1) -- initial objectives.  Others are added later
+		Rule_AddOneShot(Rule_IE_RokkitRangaz_Objective_Notify, 0)
+		FOW_RevealMarker("mkr_rokkitrangazbase", 60)
+		Rule_Remove(Rule_RokkitRangaz_Beacon_Check)
+		
+	elseif Prox_AnySquadNearMarker("sg_near_rokkitrangaz_beacon2", "mkr_rokkitrangaz_beacon2") then
+		
+		Util_Ping_LoopingMkr("ping_rokkitrangaz", "mkr_rokkitrangazbase")
+		g_rokkitrangaz_waaagh_banner_beaconID = Util_CreateBeaconMarker_Red("mkr_rokkitrangaz_banner")
+		
+		Rule_AddInterval(Rule__Objective_TakeOverClanRokkitRangazBase, 1) -- initial objectives.  Others are added later
+		Rule_AddOneShot(Rule_IE_RokkitRangaz_Objective_Notify, 0)
+		FOW_RevealMarker("mkr_rokkitrangazbase", 60)
+		Rule_Remove(Rule_RokkitRangaz_Beacon_Check)
+		
+	end
+
+	SGroup_Destroy("sg_near_rokkitrangaz_beacon1")
+	SGroup_Destroy("sg_near_rokkitrangaz_beacon2")
+	
+end
+
+-------------------
+
+function Rule_Attack_Headcrushaz_Base()
+	
+	local g_random_raid_origin = World_GetRand(1, 2) -- 1 represents attack from Burna Boyz base, 2 represents attack from Rokkit Rangaz base
+	
+	if g_random_raid_origin == 1 and g_ClanBurnaBoyzBaseTakenOver == false then
+		
+		if SGroup_Exists("sg_burna_boyz_raid") == false or (SGroup_Exists("sg_burna_boyz_raid") and SGroup_IsEmpty("sg_burna_boyz_raid")) then
+			
+			Util_CreateSquadsAtMarkerEx(g_Player5, "sg_burna_boyz_raid", "ork_squad_slugga", "mkr_burna_boyz_spawn1", 1, 7)
+			
+			for i = 1, SGroup_Count(SGroup_FromName("sg_burna_boyz_raid")) do
+				Squad_ForceUpgradeWeapons(SGroup_GetSpawnedSquadAt(SGroup_FromName("sg_burna_boyz_raid"), i), "ork_burna_slugga", 4)
+			end
+			
+			Cmd_SetStance("sg_burna_boyz_raid", STANCE_CeaseFire)
+			Rule_AddOneShot(Rule_Stance_Counter, 15)
+			Cmd_MoveToMarker("sg_burna_boyz_raid", "mkr_ClanHeadCrushaz")
+			
+			
+		end
+		
+	elseif g_random_raid_origin == 2 and g_ClanRokkitRangazBaseTakenOver == false then
+		
+		if SGroup_Exists("sg_rokkit_boyz_raid") == false or (SGroup_Exists("sg_rokkit_boyz_raid") and SGroup_IsEmpty("sg_rokkit_boyz_raid")) then
+			
+			Util_CreateSquadsAtMarkerEx(g_Player4, "sg_rokkit_boyz_raid", "ork_squad_tankbusta", "mkr_rokkit_rangaz_spawn3", 2, 8)
+			
+			for i = 1, SGroup_Count(SGroup_FromName("sg_rokkit_boyz_raid")) do
+				Squad_ForceUpgradeWeapons(SGroup_GetSpawnedSquadAt(SGroup_FromName("sg_rokkit_boyz_raid"), i), "ork_rokkit_launcha_tankbusta", 4)
+			end
+			
+			
+			Cmd_MoveToMarker("sg_rokkit_boyz_raid", "mkr_ClanHeadCrushaz")
+			
+		end
+		
+	end
+	
+	if g_ClanBurnaBoyzBaseTakenOver == true and g_ClakRokkitRangazBaseTakenOver == true then
+		Rule_Remove(Rule_Attack_Headcrushaz_Base)
+	end
+	
+end
+
+
+function Rule_Stance_Counter()
+
+	if SGroup_Exists("sg_burna_boyz_raid") and SGroup_IsEmpty("sg_burna_boyz_raid") == false then
+		Cmd_SetStance("sg_burna_boyz_raid", STANCE_Hold)
+		Cmd_AttackMoveMarker("sg_burna_boyz_raid", "mkr_ClanHeadCrushaz")
+	end
+	
+end
+	
+	
+function Rule_Raid_Focus()
+	
+	if SGroup_Exists("sg_burna_boyz_raid") and SGroup_IsEmpty("sg_burna_boyz_raid") == false then
+		
+		if SGroup_CheckActiveCommand("sg_burna_boyz_raid", SQUADSTATEID_Idle, true) then
+			Cmd_AttackMoveMarker("sg_burna_boyz_raid", "mkr_ClanHeadCrushaz")
+		end
+		
+	end
+	
+	if SGroup_Exists("sg_rokkit_boyz_raid") and SGroup_IsEmpty("sg_rokkit_boyz_raid") == false then
+		
+		if SGroup_CheckActiveCommand("sg_rokkit_boyz_raid", SQUADSTATEID_Idle, true) then
+			Cmd_AttackMoveMarker("sg_rokkit_boyz_raid", "mkr_ClanHeadCrushaz")
+		end
+		
+	end
+	
+end
+----------------------
+
+
+function Rule_MeetTrainer() -- function that controls meeting with trainer
+	
+	if  EGroup_IsEmpty("eg_trainer_obstacle") then -- note to self: try proximity to squad instead of marker... 
+		
+		if g_talktotraineryet == false then
+			
+			g_trainerwithplayer = true
+			g_capturesquiggothsallowed = true
+			g_talktotraineryet = true
+			g_trainerfreed = true
+			
+			Util_RemoveBeaconMarker(g_trainer_beaconID1)
+			SGroup_SetPlayerOwner("sg_trainer", g_Player1)
+			Cmd_SetStance("sg_trainer", STANCE_CeaseFire)
+			
+			Rule_AddInterval(Rule_Trainer_Track, 1) -- checks to see if Trainer is dead or alive
+			Rule_AddInterval(Rule_Trainer_Proximity_To_Squiggoth_Check, 2) -- checks Trainer's proximity to Squiggoths for capture
+			--Rule_AddInterval(Rule_Squiggoth_Track, 2) -- checks to see if Squiggoths are dead or alive
+			
+			Util_Ping_Stop("ping_trainer")
+			
+			Rule_AddInterval(Rule__Objective_TakeOverClanFootstompazBase, 1)
+			
+			Util_StartNIS(EVENTS.NIS_TRAINER, 2)
+			
+			Rule_Remove(Rule_MeetTrainer)
+			
+		end
+		
+	end
+	
+end
+
+
+function Rule_Trainer_Track() -- tracks trainer to see if he is alive
+	
+	if (SGroup_Exists("sg_trainer") == true) and (SGroup_IsEmpty("sg_trainer") == true) and (g_ClanFootstompazBaseTakenOver == false) then
+		g_trainerdied = true
+	end
+	
+	if (g_ClanFootstompazBaseTakenOver == true) then
+		Rule_Remove(Rule_Trainer_Track)
+	end
+	
+end
+
+
+function Rule_Trainer_Proximity_To_Squiggoth_Check()
+
+	if SGroup_Exists("sg_trainer") and SGroup_IsEmpty("sg_trainer") == false then
+		
+		if (Prox_SGroupSGroup("sg_trainer", "sg_squiggoth1", PROX_SHORTEST) <= 20) or (Prox_SGroupSGroup("sg_trainer", "sg_squiggoth2", PROX_SHORTEST) <= 20) then
+			Rule_AddOneShot(Rule_CapturetheSquiggoths, 0)
+			Rule_Remove(Rule_Trainer_Proximity_To_Squiggoth_Check)
+		end
+		
+	end
+	
+end
+		
+
+
+-- Split this function into several functions.  One for checking to see if player is near gate, one for when 4 bases taken over, and one for when the squiggoth gates are opened
+
+function Rule_SquiggothGatesCheck() -- checks to see if any of the player's units are at the squiggoth gate
+	
+	local pos = Marker_GetPosition(Marker_FromName("mkr_squiggothgates", "basic_marker"))
+	Player_GetAllSquadsNearPos(g_Player1 , "sg_near_gate", pos, 30)
+	
+	--if number of bases are < 4 and if player is in proximity, then do the check for if player is too weak... if > 4 then skip to squiggoth base encounter stuff
+	--if g_squiggothgatesopened is true then call another function.  Need check for that.. OR call that function seperately through this one after the function for the 4 base check is successful
+	
+	if g_number_of_bases_taken_over <= 3 then -- need to make it any of player's units
+		
+		if  Prox_AnySquadNearMarker("sg_near_gate", "mkr_squiggothgates")  and g_player_told_is_too_weak == false then
+			
+			Rule_AddOneShot(Rule_IE_Not_Enough_Boyz, 0)
+			g_player_told_is_too_weak = true
+			Rule_AddOneShot(Rule_Player_Told_Is_Too_Weak_Reset, 30)
+			
+		end
+		
+	end
+	
+	SGroup_Destroy("sg_near_gate")	
+	
+	if g_number_of_bases_taken_over >= 4 then
+		Rule_Remove(Rule_SquiggothGatesCheck)
+	end
+	
+end
+
+function Rule_Generator_Objective_Activation()
+	
+	if g_number_of_bases_taken_over >= 4 then
+	-- need to check to see if the other bases are taken over yet, and if not then don't give player the objective to take over squiggoth base.. rather, tell the player they aren't strong enough yet
+	-- use a base takeover count, perhaps, as a check
+		
+		Rule_Add(Rule_Autosave_Outer_Clans_Taken_Over)
+		FOW_RevealMarker("mkr_squiggothgates", 3600 )
+		Rule_AddInterval(Rule__Objective_OpenSquiggothBaseGates, 0)
+		Util_Ping_LoopingMkr("ping_kill_generators", "mkr_generator_reveal")
+		FOW_RevealMarker("mkr_generator_reveal", 3600)
+		Util_StartNIS(EVENTS.NIS_Gate_and_Generator, 2)
+		Rule_AddInterval(Rule_Squiggoth_Trainer_Objective_Activation, 1)
+		Rule_AddOneShot(Rule_Generator_Counter_Display, 0)
+		Rule_AddIntervalDelay(Rule_Generator_Counter, 1, 1)
+		Rule_Remove(Rule_Generator_Objective_Activation)
+		
+	end
+	
+end
+
+function Rule_Generator_Counter_Display()
+	
+	UI_ShowCount("cnt_generator_destroyed_number", g_Player1, 870216, 0)
+	--g_generator_original_count = EGroup_Count(EGroup_FromName("eg_squiggothbasegenerators"))
+	
+end
+
+function Rule_Generator_Counter()
+	
+	g_generator_destroyed_count = g_generator_original_count - (EGroup_Count(EGroup_FromName("eg_squiggothbasegenerators")))
+		
+	UI_ShowCountUpdate("cnt_generator_destroyed_number", g_generator_destroyed_count)
+	
+	if g_generator_destroyed_count >= 6 then
+		--UI_HideCount("cnt_generator_destroyed_number")
+		Rule_Remove(Rule_Generator_Counter)
+	end
+	
+end
+
+
+function Rule_Squiggoth_Trainer_Objective_Activation()
+	
+	if g_squiggothgatesopened == true then
+		
+		Rule_AddOneShot(Rule_SquiggothChargeStuff, 0)
+		
+		Rule_AddInterval(Rule_Squiggoth_Track, 2) -- checks to see if Squiggoths themselves are dead or alive.  If they are dead, the variable g_squiggoths_died turns true which ends the mission.
+		
+		Rule_AddInterval(Rule__Objective_FreeTrainer, 1)
+
+		g_trainer_beaconID1 = Util_CreateBeaconMarker_Red("mkr_trainerlocation")
+		Util_Ping_LoopingMkr("ping_trainer", "mkr_trainerlocation")
+		
+		FOW_RevealMarker("mkr_SquiggothBase", 3600 ) -- replace with function to reveal area around squiggoths
+		Rule_AddInterval(Rule_Reveal_Squiggoths, 30)
+		Util_Ping_Stop("ping_kill_generators")
+		EGroup_SetHealthInvulnerable("eg_trainer_obstacle", false ) -- makes it so that the obstacle barring the player from the trainer can be destroyed
+		Rule_Remove(Rule_Squiggoth_Trainer_Objective_Activation)
+		
+	end	
+	
+end
+
+
+function Rule_Squiggoth_Track() -- tracks squiggoths to see if they are dead.  If they are captured already (i.e. Clan Footstompaz Base is taken over) then this rule is disabled
+	
+	if (SGroup_Exists("sg_squiggoths") == true) and (SGroup_IsEmpty("sg_squiggoths") == true) and (g_ClanFootstompazBaseTakenOver == false) then
+		g_squiggoths_died = true
+	end
+	
+	if (g_ClanFootstompazBaseTakenOver == true) then
+		Rule_Remove(Rule_Squiggoth_Track)
+	end
+	
+end
+
+
+function Rule_Reveal_Squiggoths()
+	
+	if SGroup_Exists("sg_squiggoths") and SGroup_IsEmpty("sg_squiggoths") == false then
+		FOW_RevealSGroup(SGroup_FromName("sg_squiggoths"), 30)
+	end
+	
+	if g_squiggothscaptured == true then
+		Rule_Remove(Rule_Reveal_Squiggoths)
+	end
+	
+end
+
+
+function Rule_Player_Told_Is_Too_Weak_Reset()
+	g_player_told_is_too_weak = false
+end
+
+
+function Rule_RevealSquiggothBase()  -- reveals the squiggoth base when player gets near generators
+
+	local pos = Marker_GetPosition(Marker_FromName("mkr_revealsquiggothbaseandNIS", "basic_marker"))
+	Player_GetAllSquadsNearPos(g_Player1 , "sg_near_generators", pos, 30)
+	
+	if	Prox_AnySquadNearMarker("sg_near_generators", "mkr_revealsquiggothbaseandNIS") then 
+		--FOW_RevealMarker("mkr_SquiggothBase", 3600 )
+		FOW_RevealMarker("mkr_generator_reveal", 3600)
+		Rule_AddInterval(Rule_Stormboyz_Control, 1)
+		Rule_Remove(Rule_RevealSquiggothBase)
+	end
+	
+	SGroup_Destroy("sg_near_generators")	
+	
+end
+
+
+function Rule_Stormboyz_Control() -- controls stormboyz sent to attack the player when they are attacking generators.  will respawn them if all are killed
+
+	if EGroup_Exists("eg_squiggothbasegenerators") and (EGroup_IsEmpty("eg_squiggothbasegenerators") ==  false) then
+		
+		if (SGroup_Exists("sg_footstompaz_stormboyz") == true) and (SGroup_IsEmpty("sg_footstompaz_stormboyz") == false) and (g_stormboyz_unleashed == false) then
+			
+			if EGroup_IsUnderAttack("eg_squiggothbasegenerators", false ) and (g_stormboyz_moved == false) then
+				
+				Cmd_SetStance("sg_footstompaz_stormboyz", STANCE_CeaseFire)
+				Cmd_MoveToMarker("sg_footstompaz_stormboyz", "mkr_stormboyz_move")
+				g_stormboyz_moved = true
+				
+			elseif Prox_AllSquadsNearMarker("sg_footstompaz_stormboyz", "mkr_stormboyz_move") and (g_stormboyz_jumped == false) then
+				
+				Cmd_JumpToMarker("sg_footstompaz_stormboyz", "mkr_stormboyz_jump")
+				Cmd_SetStance("sg_footstompaz_stormboyz", STANCE_Attack)
+				g_stormboyz_jumped = true 
+				g_stormboyz_unleashed = true
+				
+			end
+			
+		elseif (SGroup_Exists("sg_footstompaz_stormboyz") == true) and (SGroup_IsEmpty("sg_footstompaz_stormboyz") == true) and (g_stormboyz_unleashed == true) then
+			
+			Util_CreateSquadsAtMarkerEx(g_Player6, "sg_footstompaz_stormboyz", "ork_squad_stormboy", "mkr_generator_stormboyz_spawn", 1, 4)
+			g_stormboyz_moved = false
+			g_stormboyz_jumped = false
+			g_stormboyz_unleashed = false
+			
+		end
+		
+	elseif EGroup_Exists("eg_squiggothbasegenerators") and EGroup_IsEmpty("eg_squiggothbasegenerators") ==  true then
+		
+		Rule_Remove(Rule_Stormboyz_Control)
+		
+	end
+	
+end
+
+function Rule_Gate_Stormboyz_Control() -- controls stormboyz sent to attack the player when they are near the front gate.  will respawn them if all are killed
+	
+	if (g_squiggothgatesopened == false) then
+		
+		if g_number_of_bases_taken_over >= 4 then
+			
+			if (SGroup_Exists("sg_gate_footstompaz_stormboyz") == true) and (SGroup_IsEmpty("sg_gate_footstompaz_stormboyz") == false) and (g_gate_stormboyz_unleashed == false) then
+				
+				if (g_gate_stormboyz_moved == false) then
+					
+					Cmd_SetStance("sg_gate_footstompaz_stormboyz", STANCE_Hold)
+					Cmd_MoveToMarker("sg_gate_footstompaz_stormboyz", "mkr_gate_stormboyz_move")
+					g_gate_stormboyz_moved = true
+					
+				elseif Prox_AllSquadsNearMarker("sg_gate_footstompaz_stormboyz", "mkr_gate_stormboyz_move") and (g_gate_stormboyz_jumped == false) then
+					
+					Cmd_SetStance("sg_gate_footstompaz_stormboyz", STANCE_Attack)
+					Cmd_JumpToMarker("sg_gate_footstompaz_stormboyz", "mkr_jump_location")
+					g_gate_stormboyz_jumped = true 
+					g_gate_stormboyz_unleashed = true
+					
+				end
+				
+			elseif Prox_AllSquadsNearMarker("sg_gate_footstompaz_stormboyz", "mkr_jump_location") and (g_gate_stormboyz_jumped == true) then
+				
+				local pos = SGroup_GetPosition(SGroup_FromName("sg_gorgutz"))
+				Cmd_AttackMovePos("sg_gate_footstompaz_stormboyz", pos)
+				
+			elseif (SGroup_Exists("sg_gate_footstompaz_stormboyz") == true) and (SGroup_IsEmpty("sg_gate_footstompaz_stormboyz") == true) and (g_gate_stormboyz_unleashed == true) then
+				
+				local l_random_raid_size = World_GetRand(2, 4) -- 7, 15
+				
+				Util_CreateSquadsAtMarkerEx(g_Player6, "sg_gate_footstompaz_stormboyz", "ork_squad_stormboy", "mkr_gate_stormboyz_spawn", 1, l_random_raid_size)
+				g_gate_stormboyz_moved = false
+				g_gate_stormboyz_jumped = false
+				g_gate_stormboyz_unleashed = false
+				
+			end
+			
+		end	
+		
+	elseif (g_squiggothgatesopened == true) then
+		
+		Rule_Remove(Rule_Gate_Stormboyz_Control)
+		
+	end
+	
+end
+
+function Rule_CapturetheSquiggoths() -- What happens when the Squiggoth base is captured
+
+	Sound_PlayStinger("stinger_msd2_squiggoth")
+
+	Rule_AddOneShot(Rule_IE_SquiggothsCaptured, 0)
+	Rule_AddOneShot(Rule_IE_Orks_Unified, 0)
+	--Playlist_Manager(PC_Music, {"stinger_msd2_squiggoth"}, true, false, {1, 2}) 
+	SGroup_SetPlayerOwner("sg_squiggoths", g_Player1)
+	EGroup_SetPlayerOwner("eg_squiggothbasebuildings", g_Player1)
+	Rule_AddInterval(Rule_Footstompaz_Base_Takeover_Mechanic, 0)
+	
+	g_squiggothscaptured = true
+	--Sound_PlayStinger("stinger_msd2_squiggoth")
+	
+	Rule_AddInterval(Rule__Objective_DestroytheIGBase, 0)
+
+	Anim_PlayEGroupAnim( "eg_guard_gate", "die" )
+	
+	g_guard_gate_is_up = false
+	
+	Rule_AddOneShot(Rule_Despawn_Guard_Gate, 11)
+		
+	Rule_AddOneShot(Rule_IG_Army_After_Squiggoths_Captured_Kickoff, 0) -- spawns other IG after Squiggoths captured
+
+	Rule_Add(Rule_Autosave_Squiggoth_Base_Taken_Over)
+
+end
+
+function Rule_Music_Activate()
+
+	local pos1 = Marker_GetPosition(Marker_FromName("mkr_start_attack1", "basic_marker"))
+	local pos2 = Marker_GetPosition(Marker_FromName("mkr_start_attack2", "basic_marker"))
+	local pos3 = Marker_GetPosition(Marker_FromName("mkr_start_attack3", "basic_marker"))
+	
+	Player_GetAllSquadsNearPos(g_Player1 , "sg_attack_trigger_group1", pos1, 12)
+	Player_GetAllSquadsNearPos(g_Player1 , "sg_attack_trigger_group2", pos2, 12)
+	Player_GetAllSquadsNearPos(g_Player1 , "sg_attack_trigger_group3", pos2, 12)
+	
+	for i = 1, 3 do
+		
+		if Prox_AnySquadNearMarker("sg_attack_trigger_group"..i, "mkr_start_attack"..i) then
+			Sound_PlayStinger("music_msd1")
+			Rule_Remove(Rule_Music_Activate)
+			break
+		end
+		
+	end
+	
+end
+
+
+function Rule_Despawn_Guard_Gate()
+	EGroup_DeSpawn("eg_guard_gate")
+end
+
+
+function Rule_Headcrushaz_Base_Takeover_Mechanic() -- controls what happens when the headcrushaz base gets taken over
+
+	if (EGroup_Exists("eg_clanheadcrushazbuildings") == true) and (EGroup_IsEmpty("eg_clanheadcrushazbuildings") == false) then
+		--EGroup_SetPlayerOwner("eg_clanheadcrushazbuildings", g_Player1)
+	end		
+	
+	SGroup_AddGroup(SGroup_CreateIfNotFound("sg_headcrushaz_remainders"), Player_GetSquads(g_Player2))
+	SGroup_SetPlayerOwner("sg_headcrushaz_remainders", g_Player1)
+	g_enable_warboss_loss = true
+	g_number_of_bases_taken_over = g_number_of_bases_taken_over + 1
+	Rule_AddOneShot(Rule_IE_Base_Takeover_Gloat_1, 0)
+	Player_AddResource(g_Player1, RT_Requisition, 1000 )
+	Player_AddResource(g_Player1, RT_Power, 100 )
+	Util_Ping_Stop("ping_headcrushaz")
+	
+end
+
+
+function Rule_KwikMekz_Base_Takeover_Mechanic() -- controls what happens when the kwikmekz base gets taken over
+
+	if (EGroup_Exists("eg_kwikmekz_buildings") == true) and (EGroup_IsEmpty("eg_kwikmekz_buildings") == false) then
+		EGroup_SetPlayerOwner("eg_kwikmekz_buildings", g_Player1)
+	end		
+	
+	SGroup_AddGroup(SGroup_CreateIfNotFound("sg_kwikmekz_remainders"), Player_GetSquads(g_Player3))
+	SGroup_SetPlayerOwner("sg_kwikmekz_remainders", g_Player1)
+	
+	g_number_of_bases_taken_over = g_number_of_bases_taken_over + 1
+	
+	Rule_AddOneShot(Rule_IE_Base_Takeover_Gloat_2, 0)
+	
+	Player_UnRestrictBuilding(g_Player1, "ork_mek_shop")
+	Player_UnRestrictResearch(g_Player1, "ork_research_moredakka")
+	--Player_UnRestrictResearch(g_Player1, "ork_research_bigshoota")
+	
+	Player_AddResource(g_Player1, RT_Requisition, 1000 )
+	Player_AddResource(g_Player1, RT_Power, 100 )
+	
+	Sound_PlayStinger("music_msd2")
+	
+	Util_Ping_Stop("ping_kwikmekz")
+end
+
+
+function Rule_Rokkit_Rangaz_Base_Takeover_Mechanic() -- controls what happens when the rokkit rangaz base gets taken over
+
+	if (EGroup_Exists("eg_rokkitrangazbasebuildings") == true) and (EGroup_IsEmpty("eg_rokkitrangazbasebuildings") == false) then
+		EGroup_SetPlayerOwner("eg_rokkitrangazbasebuildings", g_Player1)
+	end		
+	
+	SGroup_AddGroup(SGroup_CreateIfNotFound("sg_rokkitrangaz_remainders"), Player_GetSquads(g_Player4))
+	SGroup_SetPlayerOwner("sg_rokkitrangaz_remainders", g_Player1)
+	
+	g_number_of_bases_taken_over = g_number_of_bases_taken_over + 1
+	
+	Player_UnRestrictBuilding(g_Player1, "ork_pile_o_guns")
+	Player_UnRestrictWeapon(g_Player1, "ork_big_shoota_shoota") -- allows player to have big shootas
+	Player_UnRestrictWeapon(g_Player1,	"ork_big_shoota_slugga")	
+	Player_UnRestrictWeapon(g_Player1, "ork_rokkit_launcha_shoota") -- allows player to have rokkit launchas
+	Player_UnRestrictWeapon(g_Player1,	"ork_rokkit_launcha_slugga")
+	Player_UnRestrictWeapon(g_Player1, "ork_rokkit_launcha_killakan")
+	Player_UnRestrictWeapon(g_Player1, "ork_rokkit_launcher_twin_wartrak")
+
+	Player_UnRestrictResearch(g_Player1, "ork_research_rokkit_launcha")
+	Player_UnRestrictSquad(g_Player1, "ork_squad_tankbusta")
+	Player_UnRestrictResearch(g_Player1, "ork_research_tankbustabombs")
+	Player_UnRestrictResearch(g_Player1, "ork_research_stikk_bombs")
+	--Player_UnRestrictResearch(g_Player1, "ork_research_moredakka")
+	
+	Rule_AddOneShot(Rule_IE_Base_Takeover_Gloat_3, 0)
+	Player_AddResource(g_Player1, RT_Requisition, 1000 )
+	Player_AddResource(g_Player1, RT_Power, 100 )
+	
+	Sound_PlayStinger("music_msd2_perc_choir")
+	
+	Util_Ping_Stop("ping_rokkitrangaz")	
+	
+end
+
+
+function Rule_Burna_Boyz_Base_Takeover_Mechanic() -- controls what happens when the burna base gets taken over
+	
+	if EGroup_Exists("eg_burnaboyzbasebuildings") == true and EGroup_IsEmpty("eg_burnaboyzbasebuildings") == false then
+		EGroup_SetPlayerOwner("eg_burnaboyzbasebuildings", g_Player1)
+	end		
+	
+	SGroup_AddGroup(SGroup_CreateIfNotFound("sg_burnaboyz_remainders"), Player_GetSquads(g_Player5))
+	SGroup_SetPlayerOwner("sg_burnaboyz_remainders", g_Player1)
+	
+	g_number_of_bases_taken_over = g_number_of_bases_taken_over + 1
+	
+	Player_UnRestrictBuilding(g_Player1, "ork_pile_o_guns")
+	Player_UnRestrictWeapon(g_Player1, "ork_big_shoota_shoota") -- allows player to have big shootas
+	Player_UnRestrictWeapon(g_Player1,	"ork_big_shoota_slugga")
+	Player_UnRestrictWeapon(g_Player1, "ork_burna_shoota") -- allows player to have rokkit launchas
+	Player_UnRestrictWeapon(g_Player1,	"ork_burna_slugga")
+	Player_UnRestrictResearch(g_Player1, "ork_research_stikk_bombs")
+	
+	Player_UnRestrictResearch(g_Player1, "ork_research_burna")
+	Player_UnRestrictSquad(g_Player1, "ork_squad_shoota_boy")
+	--Player_UnRestrictResearch(g_Player1, "ork_research_bigshoota")
+	
+	Sound_PlayStinger("music_msd2_perc")
+	
+	Rule_AddOneShot(Rule_IE_Base_Takeover_Gloat_4, 0)
+	Player_AddResource(g_Player1, RT_Requisition, 1000 )
+	Player_AddResource(g_Player1, RT_Power, 100 )
+	Util_Ping_Stop("ping_burnaz")
+	
+end
+
+
+function Rule_Footstompaz_Base_Takeover_Mechanic() -- controls what happens when the footstompaz base gets taken over (squiggoth)
+	
+	if (EGroup_Exists("eg_squiggothbasebuildings") == true) and (EGroup_IsEmpty("eg_squiggothbasebuildings") == false) then
+		EGroup_SetPlayerOwner("eg_squiggothbasebuildings", g_Player1)
+	end		
+
+	if (EGroup_Exists("eg_squiggothbasegenerators") == true) and (EGroup_IsEmpty("eg_squiggothbasegenerators") == false) then
+		EGroup_SetPlayerOwner("eg_squiggothbasegenerators", g_Player1)
+	end
+	
+	for i = 1, 5 do
+		if (SGroup_Exists("sg_footstompaz"..i) == true) and (SGroup_IsEmpty("sg_footstompaz"..i) == false) then
+			SGroup_SetPlayerOwner("sg_footstompaz"..i, g_Player1)
+		end
+	end
+	
+	if SGroup_Exists("sg_gate_footstompaz_stormboyz") and SGroup_IsEmpty("sg_gate_footstompaz_stormboyz") == false then
+		SGroup_SetPlayerOwner("sg_gate_footstompaz_stormboyz", g_Player1)
+	end
+	
+	if SGroup_Exists("sg_footstompaz_stormboyz") and SGroup_IsEmpty("sg_footstompaz_stormboyz") == false then
+		SGroup_SetPlayerOwner("sg_footstompaz_stormboyz", g_Player1)
+	end
+	
+	if SGroup_Exists("sg_footstompaz_nobz") and SGroup_IsEmpty("sg_footstompaz_nobz") == false then
+		SGroup_SetPlayerOwner("sg_footstompaz_nobz", g_Player1)
+	end
+	
+	for i = 1, table.getn(t_ork_building_restrictions) do
+		Player_UnRestrictBuilding(g_Player1, t_ork_building_restrictions[i])
+	end
+		
+	for i = 1, table.getn(t_ork_addon_restrictions) do
+		Player_UnRestrictAddOn(g_Player1, t_ork_addon_restrictions[i])
+	end
+	
+	for i = 1, table.getn(t_ork_unit_restrictions) do
+		Player_UnRestrictSquad(g_Player1, t_ork_unit_restrictions[i])
+	end
+	
+	Player_RestrictSquad(g_Player1, "ork_squad_stormboy")
+	Player_RestrictSquad(g_Player1, "ork_squad_warboss")
+	
+	for i = 1, table.getn(t_ork_research_restrictions) do
+		Player_UnRestrictResearch(g_Player1, t_ork_research_restrictions[i])
+	end
+	
+	Rule_Check_AddInterval(Rule_Music_Activate, 2)
+	Rule_Remove(Rule_Footstompaz_Base_Takeover_Mechanic)
+	
+end
+
+function Rule_IG_Gate_Check()
+	
+	--may be used later
+	local pos = Marker_GetPosition(Marker_FromName("mkr_ig_gate_proximity_detection", "basic_marker"))
+	Player_GetAllSquadsNearPos(g_Player1 , "sg_near_ig_gate", pos, 15)
+		
+	if  (g_ClanHeadcrushazBaseTakenOver == true and g_ClanKwikMekzBaseTakenOver == true and g_ClanRokkitRangazBaseTakenOver == true 
+	and g_ClanBurnaBoyzBaseTakenOver == true) or Prox_AllSquadsNearMarker("sg_near_ig_gate", "mkr_ig_gate_proximity_detection") then
+		Rule_AddOneShot(Rule_Guard_Gate_Raise, 7)
+
+		Rule_Remove(Rule_IG_Gate_Check)
+	end
+	
+end
+
+
+function Rule_Outer_Bases_Taken_Over_Autosave_Check()
+	
+	if  g_ClanHeadcrushazBaseTakenOver == true and g_ClanKwikMekzBaseTakenOver == true and g_ClanRokkitRangazBaseTakenOver == true 
+	and g_ClanBurnaBoyzBaseTakenOver == true then
+		Rule_Add(Rule_Autosave_Outer_Clans_Taken_Over)
+		Rule_Remove(Rule_Outer_Bases_Taken_Over_Autosave_Check)
+	end
+	
+end
+
+
+function Rule_Guard_Gate_Raise()
+
+	EGroup_ReSpawn("eg_guard_gate")
+	Anim_PlayEGroupAnim( "eg_guard_gate", "door_raise" )
+	g_guard_gate_is_up = true
+	
+end
+
+
+--[[counts how many strategic points are captured and removes the objective pings by them from the objective minimap]]
+function Rule_Strategic_Point_Check()
+
+	for i = 1, 5 do
+	
+		if EGroup_IsCapturedByPlayer( t_strategic_points.name[i], g_Player1, true ) == true and t_strategic_points.state[i] == false then
+			Objective_PingRemove(Objective_Capture_the_Strategic_Points.title_id, t_stratpoint_ping[i])
+			t_strategic_points.state[i] = true
+			g_strategic_points_captured = g_strategic_points_captured + 1
+		end
+		
+	end
+	
+end
+
+--[[
+function Squiggoth_Section_Test()
+	--Rule_AddInterval(Rule__Objective_TakeOverClanKwikMekzBase, 1) 
+	--Rule_AddInterval(Rule__Objective_TakeOverClanHeadCrushazBase, 1) 
+	--Rule_AddInterval(Rule__Objective_TakeOverClanRokkitRangazBase, 1) -- initial objectives.  Others are added later
+	--Rule_AddInterval(Rule__Objective_TakeOverClanBurnaBoyzBase, 1) -- initial objectives.  Others are added later
+	--Rule_AddInterval(Rule__Objective_OpenSquiggothBaseGates, 1)
+	
+	--g_ClanHeadcrushazBaseTakenOver = true
+	--g_ClanKwikMekzBaseTakenOver = true
+	--g_ClanRokkitRangazBaseTakenOver = true 
+	--g_ClanBurnaBoyzBaseTakenOver = true
+	g_squiggothgatesopened = true
+	EGroup_SelfDestroy("eg_rokkitrangaz_banner", true )
+	EGroup_SelfDestroy("eg_headcrushaz_banner", true )
+	EGroup_SelfDestroy("eg_kwikmekz_banner", true )
+	EGroup_SelfDestroy("eg_burnaboyz_banner", true )
+	EGroup_SelfDestroy("eg_squiggothbasegenerators", true)
+end]]
+
+--[[
+function Gate_Stormboyz()
+	g_number_of_bases_taken_over = 4
+end]]
+
+--[[
+function Counter_Test()
+	Rule_AddInterval(Rule__Objective_TakeOverClanKwikMekzBase, 1) 
+	--Rule_AddInterval(Rule__Objective_TakeOverClanHeadCrushazBase, 1) 
+	--Rule_AddInterval(Rule__Objective_TakeOverClanRokkitRangazBase, 1) -- initial objectives.  Others are added later
+	--Rule_AddInterval(Rule__Objective_TakeOverClanBurnaBoyzBase, 1) -- initial objectives.  Others are added later
+	g_ClanHeadcrushazBaseTakenOver = true
+	g_ClanKwikMekzBaseTakenOver = true
+	g_ClanRokkitRangazBaseTakenOver = true 
+	g_ClanBurnaBoyzBaseTakenOver = true
+	g_number_of_bases_taken_over = 4
+	EGroup_SelfDestroy("eg_rokkitrangaz_banner", true )
+	EGroup_SelfDestroy("eg_headcrushaz_banner", true )
+	EGroup_SelfDestroy("eg_kwikmekz_banner", true )
+	EGroup_SelfDestroy("eg_burnaboyz_banner", true )
+end	]]
+
+	
+function Rule_SquiggothChargeStuff() --controls what happens when the gates open
+
+	FOW_RevealMarker("mkr_generator_reveal", 3600)
+	Util_StartNIS( EVENTS.NIS_MOMENT) 	--plays MOMENT NIS
+		
+	Rule_Remove(Rule_SquiggothChargeStuff)
+end	
+	
+
+
+
+-------------------------------------------------
+--[[ GAME OVER - Player Wins ]]
+-------------------------------------------------
+
+function Rule_EndGameWin()
+	
+	if (Objective_Exists(Objective_DestroytheIGBase.title_id) and Objective_GetState(Objective_DestroytheIGBase.title_id) == OS_Complete) 
+	then
+		Rule_RemoveAll()
+		Util_StartNIS(EVENTS.NIS_Closing)
+	end
+	
+	
+end
+
+-------------------------------------------------
+--[[ GAME OVER - Player Loses ]]
+-------------------------------------------------
+
+--[[ The Player Loses condition will be mission specific
+ this version of the function detects if the player has lost their base and has no servitors left ]]
+ 
+function Rule_EndGameLose()
+
+	g_building_exceptions = 
+	{
+		"ork_mine_field",
+	}
+	
+	g_unit_exceptions = 
+	{
+		"ork_squad_warboss"
+	}
+	
+	--[[ Lose because of Annihilation ]]
+	if g_enable_warboss_loss == true then
+		if( Player_HasBuildingsExcept(g_Player1, g_building_exceptions) == false ) then
+			if( Player_HasSquadsExcept(g_Player1, g_unit_exceptions ) == false ) and SGroup_CountDeSpawned(playersgroupID1) == 0 then
+				Rule_RemoveAll()
+				Fade_Start(4, false)
+				World_SetTeamWin( g_Player2, "" )
+				Rule_AddIntervalEx( Rule_GameOver,5,1 )
+				Rule_Remove( Rule_EndGameLose )
+			end
+		end
+	end
+	
+	--[[Lose because Trainer died]]
+	if (g_trainerdied == true) then
+	Rule_RemoveAll()
+		Fade_Start(4, false)
+		World_SetTeamWin( g_Player8, "" )
+		Rule_AddIntervalEx( Rule_GameOver,5,1 )
+		Rule_Remove( Rule_EndGameLose )
+	end
+	
+	--[[Lose because Squiggoths died before capture]]
+	if (g_squiggoths_died == true) then
+	Rule_RemoveAll()
+		Fade_Start(4, false)
+		World_SetTeamWin( g_Player8, "" )
+		Rule_AddIntervalEx( Rule_GameOver,5,1 )
+		Rule_Remove( Rule_EndGameLose )
+	end
+
+end
+
+--[[ call this with an interval to ensure the mission ends ]]
+function Rule_GameOver()
+	World_SetGameOver() 
+end
+
+-------------------------------------------------
+--[[ OBJECTIVES ]]
+-------------------------------------------------
+
+function Rule__Objective_TakeOverClanHeadCrushazBase()
+	
+	if Event_IsAnyRunning() == false and Objective_Exists(Objective_TakeOverClanHeadCrushazBase.title_id) == false then
+		
+		Util_WXP_ObjectiveSubCreate(Objective_TakeOverClanHeadCrushazBase, 871060)
+		
+		g_clanheadcrushazbase_ping = Objective_PingMarker(Objective_TakeOverClanHeadCrushazBase.title_id, "mkr_headcrushaz_banner", true, "attack")
+
+	elseif Event_IsAnyRunning() == false and EGroup_IsEmpty("eg_headcrushaz_banner") then 
+	
+		Rule_Remove(Rule_First_HQ_Track)
+	
+		g_ClanHeadcrushazBaseTakenOver = true
+		EGroup_SetPlayerOwner("eg_clanheadcrushazbuildings", g_Player1)
+		Util_RemoveBeaconMarker(g_headcrushaz_waaagh_banner_beaconID)
+		
+		Rule_AddOneShot(Rule_Headcrushaz_Base_Takeover_Mechanic, 0)
+		Util_ObjectiveComplete(Objective_TakeOverClanHeadCrushazBase.title_id)
+
+		Objective_PingRemove(Objective_TakeOverClanHeadCrushazBase.title_id, g_clanheadcrushazbase_ping)
+		
+		Rule_Remove(Rule__Objective_TakeOverClanHeadCrushazBase)
+		
+	end
+
+end
+
+
+function Rule__Objective_TakeOverClanKwikMekzBase()
+
+	if Event_IsAnyRunning() == false and Objective_Exists(Objective_TakeOverClanKwikMekzBase.title_id) == false then
+		
+		Util_WXP_ObjectiveSubCreate(Objective_TakeOverClanKwikMekzBase, 871060)
+		
+		g_clankwikmekzbase_ping = Objective_PingMarker(Objective_TakeOverClanKwikMekzBase.title_id, "mkr_kwikmekz_banner", true, "attack")
+		
+	elseif Event_IsAnyRunning() == false and EGroup_IsEmpty("eg_kwikmekz_banner") then -- checks to see if group "eg_kwikmekz_mek_shops" is down to half health
+		
+		g_ClanKwikMekzBaseTakenOver = true
+		Util_RemoveBeaconMarker(g_kwikmekz_waaagh_banner_beaconID)
+		Rule_AddOneShot(Rule_KwikMekz_Base_Takeover_Mechanic, 0)
+		Util_ObjectiveComplete(Objective_TakeOverClanKwikMekzBase.title_id)
+		
+		Objective_PingRemove(Objective_TakeOverClanKwikMekzBase.title_id, g_clankwikmekzbase_ping)
+		
+		Rule_Remove(Rule__Objective_TakeOverClanKwikMekzBase)
+		
+	end
+
+end
+
+
+function Rule__Objective_TakeOverClanRokkitRangazBase()
+
+	if Event_IsAnyRunning() == false and Objective_Exists(Objective_TakeOverClanRokkitRangazBase.title_id) == false then
+		
+		Util_WXP_ObjectiveSubCreate(Objective_TakeOverClanRokkitRangazBase, 871060)
+		
+		g_clanrokkitrangazbase_ping = Objective_PingMarker(Objective_TakeOverClanRokkitRangazBase.title_id, "mkr_rokkitrangaz_banner", true, "attack")
+		
+	elseif Event_IsAnyRunning() == false and EGroup_IsEmpty("eg_rokkitrangaz_banner") then -- checks to see if group "eg_rokkitrangaz_generator" is destroyed
+		
+		g_ClanRokkitRangazBaseTakenOver = true
+		Util_RemoveBeaconMarker(g_rokkitrangaz_waaagh_banner_beaconID)
+		Rule_AddOneShot(Rule_Rokkit_Rangaz_Base_Takeover_Mechanic, 0)
+		Util_ObjectiveComplete(Objective_TakeOverClanRokkitRangazBase.title_id)
+		
+		Objective_PingRemove(Objective_TakeOverClanRokkitRangazBase.title_id, g_clanrokkitrangazbase_ping)
+		
+		Rule_Remove(Rule__Objective_TakeOverClanRokkitRangazBase)
+		
+	end
+
+end
+
+
+function Rule__Objective_TakeOverClanBurnaBoyzBase()
+
+	if Event_IsAnyRunning() == false and Objective_Exists(Objective_TakeOverClanBurnaBoyzBase.title_id) == false then
+		
+		Util_WXP_ObjectiveSubCreate(Objective_TakeOverClanBurnaBoyzBase, 871060)
+		
+		g_clanburnaboyzbase_ping = Objective_PingMarker(Objective_TakeOverClanBurnaBoyzBase.title_id, "mkr_burnaboyz_banner", true, "attack")
+		
+	elseif Event_IsAnyRunning() == false and EGroup_IsEmpty("eg_burnaboyz_banner") then -- checks to see if Nob is killed
+		
+		g_ClanBurnaBoyzBaseTakenOver = true
+		Util_RemoveBeaconMarker(g_burnaboyz_waaagh_banner_beaconID)
+		Rule_AddOneShot(Rule_Burna_Boyz_Base_Takeover_Mechanic, 0)
+		Util_ObjectiveComplete(Objective_TakeOverClanBurnaBoyzBase.title_id)
+		
+		Objective_PingRemove(Objective_TakeOverClanBurnaBoyzBase.title_id, g_clanburnaboyzbase_ping)
+		
+		Rule_Remove(Rule__Objective_TakeOverClanBurnaBoyzBase)
+		
+	end
+
+end
+
+function Rule__Objective_TakeOverClanFootstompazBase()
+
+	if Event_IsAnyRunning() == false and Objective_Exists(Objective_TakeOverClanFootstompazBase.title_id) == false then
+		
+		Util_WXP_ObjectiveSubCreate(Objective_TakeOverClanFootstompazBase, 871060)
+		
+		
+	elseif Event_IsAnyRunning() == false and (g_squiggothscaptured == true)  then -- squiggoth capture check
+		
+		g_ClanFootstompazBaseTakenOver = true
+		
+		Util_ObjectiveComplete(Objective_TakeOverClanFootstompazBase.title_id)
+		
+		Rule_Remove(Rule__Objective_TakeOverClanFootstompazBase)
+		
+	end
+
+end
+
+function Rule__Objective_OpenSquiggothBaseGates()
+
+	if Event_IsAnyRunning() == false and Objective_Exists(Objective_OpenSquiggothBaseGates.title_id) == false then
+		
+		Util_WXP_ObjectiveSubCreate(Objective_OpenSquiggothBaseGates, 871060)
+		
+		g_opensquiggothbasegates_ping = Objective_PingMarker(Objective_OpenSquiggothBaseGates.title_id, "mkr_generator_reveal", true, "attack")
+		
+	elseif Event_IsAnyRunning() == false and (EGroup_Count(EGroup_FromName("eg_squiggothbasegenerators")) <= 3)  then -- counts population of the squiggoth base generators
+		
+		Util_ObjectiveComplete(Objective_OpenSquiggothBaseGates.title_id)
+		
+		Objective_PingRemove(Objective_OpenSquiggothBaseGates.title_id, g_opensquiggothbasegates_ping)
+		
+		g_squiggothgatesopened = true
+		
+		UI_HideCount("cnt_generator_destroyed_number")
+		
+		Rule_Remove(Rule__Objective_OpenSquiggothBaseGates)
+		
+	end
+
+end
+
+
+--[[ triggered from the nis file - deg]]
+function Rule_SquiggothGate_Cleanup()
+
+	Anim_PlayEGroupAnim(EGroup_FromName("eg_squiggoth_pen_gate2"), "dead")
+
+end
+
+
+function Rule__Objective_FreeTrainer()
+
+	if Event_IsAnyRunning() == false and Objective_Exists(Objective_FreeTrainer.title_id) == false then
+		
+		Util_WXP_ObjectiveSubCreate(Objective_FreeTrainer, 871060)
+		Rule_AddOneShot(Rule_IE_Trainer_Objective_Given, 0)
+		
+		g_freetrainer_ping = Objective_PingMarker(Objective_FreeTrainer.title_id, "mkr_trainerlocation", true, "default")
+		
+	elseif Event_IsAnyRunning() == false and g_trainerfreed == true  then -- counts population of the squiggoth base generators
+		
+		Util_ObjectiveComplete(Objective_FreeTrainer.title_id)
+		
+		Objective_PingRemove(Objective_FreeTrainer.title_id, g_freetrainer_ping)
+		
+		Rule_Remove(Rule__Objective_FreeTrainer)
+		
+	end
+
+end
+
+
+function Rule__Objective_Gather_the_Clans()
+
+	if Event_IsAnyRunning() == false and Objective_Exists(Objective_Gather_the_Clans.title_id) == false then
+		
+		Util_WXP_ObjectiveCreate(Objective_Gather_the_Clans, true)
+		
+	elseif Event_IsAnyRunning() == false and g_ClanKwikMekzBaseTakenOver == true 
+	and g_ClanRokkitRangazBaseTakenOver == true and g_ClanBurnaBoyzBaseTakenOver == true
+	and g_ClanFootstompazBaseTakenOver == true and g_ClanHeadcrushazBaseTakenOver == true then -- counts population of the squiggoth base generators
+		
+		Util_ObjectiveComplete(Objective_Gather_the_Clans.title_id)
+		g_gathered_clans = true
+		
+		Rule_Remove(Rule__Objective_Gather_the_Clans)
+		
+	end
+
+end
+
+function Rule__Objective_DestroytheIGBase()
+
+	if Event_IsAnyRunning() == false and Objective_Exists(Objective_DestroytheIGBase.title_id) == false then
+		
+		Util_WXP_ObjectiveCreate(Objective_DestroytheIGBase, true)
+		Util_Ping_LoopingMkr("ping_ig_base", "mkr_ig_soldier_spawn3")
+		FOW_RevealMarker("mkr_ig_soldier_spawn3", 60)
+		
+		g_enemybase_ping = Objective_PingMarker(Objective_DestroytheIGBase.title_id, "mkr_ig_soldier_spawn3", true, "attack")
+		--Sound_PlayStinger("music_msd1")
+		
+		Rule_AddInterval(Rule__Objective_Destroy_the_Imperial_Field_Command, 1)
+		
+		Rule_AddInterval(Rule__Objective_Destroy_the_Imperial_Mechanized_Command, 1)
+		
+	elseif Event_IsAnyRunning() == false and  g_destroy_ig_subobjective_count >= 2 then -- checks to see if IG base buildings are destroyed
+		
+		--Rule_AddOneShot(Rule_IE_IGBaseDestroyed, 0)
+		Util_ObjectiveComplete(Objective_DestroytheIGBase.title_id)
+		Util_Ping_Stop("ping_ig_base")
+		--Sound_PlayStinger("stinger_msd2_orksvictory")
+		Objective_PingRemove(Objective_DestroytheIGBase.title_id, g_enemybase_ping)
+		Rule_Remove(Rule__Objective_DestroytheIGBase)
+		
+	end
+
+end
+
+
+function Rule__Objective_Destroy_the_Imperial_Field_Command()
+	
+	if Event_IsAnyRunning() == false and Objective_Exists(Objective_Destroy_the_Imperial_Field_Command.title_id) == false then
+		
+		Util_WXP_ObjectiveSubCreate(Objective_Destroy_the_Imperial_Field_Command, 871042)
+		
+		g_enemyhq_ping = Objective_PingMarker(Objective_Destroy_the_Imperial_Field_Command.title_id, "mkr_enemy_base_hq", true, "attack")
+		
+	elseif Event_IsAnyRunning() == false and  (EGroup_IsEmpty("eg_chaos_hq") == true) then
+		g_destroy_ig_subobjective_count = g_destroy_ig_subobjective_count + 1
+		
+		Util_ObjectiveComplete(Objective_Destroy_the_Imperial_Field_Command.title_id)
+		
+		Objective_PingRemove(Objective_Destroy_the_Imperial_Field_Command.title_id, g_enemyhq_ping)
+		
+		Rule_Remove(Rule__Objective_Destroy_the_Imperial_Field_Command)
+		
+	end
+	
+end
+
+
+function Rule__Objective_Destroy_the_Imperial_Mechanized_Command()
+	
+	if Event_IsAnyRunning() == false and Objective_Exists(Objective_Destroy_the_Imperial_Mechanized_Command.title_id) == false then
+		
+		Util_WXP_ObjectiveSubCreate(Objective_Destroy_the_Imperial_Mechanized_Command, 871042)
+		
+		g_enemyvehicle_ping = Objective_PingMarker(Objective_Destroy_the_Imperial_Mechanized_Command.title_id, "mkr_enemy_base_vehicle_production", true, "attack")
+		
+	elseif Event_IsAnyRunning() == false and  (EGroup_IsEmpty("eg_chaos_machine_pit") == true) then
+		
+		g_destroy_ig_subobjective_count = g_destroy_ig_subobjective_count + 1
+		
+		Util_ObjectiveComplete(Objective_Destroy_the_Imperial_Mechanized_Command.title_id)
+		
+		Objective_PingRemove(Objective_Destroy_the_Imperial_Mechanized_Command.title_id, g_enemyvehicle_ping)
+		
+		Rule_Remove(Rule__Objective_Destroy_the_Imperial_Mechanized_Command)
+		
+	end
+	
+end
+
+
+
+function Rule__Objective_Capture_the_Strategic_Points()
+	
+	if Event_IsAnyRunning() == false and Objective_Exists(Objective_Capture_the_Strategic_Points.title_id) == false then
+		
+		Util_WXP_ObjectiveCreate(Objective_Capture_the_Strategic_Points, false)
+		
+		t_stratpoint_ping = {}
+		
+		for i = 1, 5 do
+			t_stratpoint_ping[i] = Objective_PingMarker(Objective_Capture_the_Strategic_Points.title_id, t_strategic_points.marker[i], true, "default")
+		end
+			
+	elseif Event_IsAnyRunning() == false and g_strategic_points_captured == 5 then -- Player_GetNumStrategicPoints( g_Player1 ) == 5
+		
+		Util_ObjectiveComplete(Objective_Capture_the_Strategic_Points.title_id)
+		
+		Rule_Remove(Rule_Strategic_Point_Check) -- removes the check that determines which of the objective pings to remove as the player captures them to fulfill this objective
+		
+	end
+	
+end
+	
+
+function Rule__Objective_Capture_the_Critical_Point()
+	
+	if Event_IsAnyRunning() == false and Objective_Exists(Objective_Capture_the_Critical_Point.title_id) == false then
+		
+		Util_WXP_ObjectiveCreate(Objective_Capture_the_Critical_Point, false)
+		
+		g_critical_point_ping = Objective_PingMarker(Objective_Capture_the_Critical_Point.title_id, "mkr_crit_point", true, "default")
+		
+	elseif Event_IsAnyRunning() == false and  Player_GetNumStrategicObjectives( g_Player1 ) == 1 then
+		
+		Util_ObjectiveComplete(Objective_Capture_the_Critical_Point.title_id)
+		
+		Objective_PingRemove(Objective_Capture_the_Critical_Point.title_id, g_critical_point_ping)
+		
+	end
+	
+end
+	
+-------------------------------------------------
+--[[ AUTOSAVES ]]
+-------------------------------------------------
+function Rule_Autosave_MissionStart()
+	
+	if not Event_IsAnyRunning() then
+		Util_Autosave( "$870200" )
+		Rule_Remove(Rule_Autosave_MissionStart)
+	end
+
+end
+
+
+function Rule_Autosave_Outer_Clans_Taken_Over()
+	
+	if not Event_IsAnyRunning() then
+		Util_Autosave( "$870202" )
+		Rule_Remove(Rule_Autosave_Outer_Clans_Taken_Over)
+	end
+
+end
+
+
+function Rule_Autosave_Squiggoth_Base_Taken_Over()
+	
+	if not Event_IsAnyRunning() then
+		Util_Autosave( "$870204" )
+		Rule_Remove(Rule_Autosave_Squiggoth_Base_Taken_Over)
+	end
+
+end
+
+-------------------------------------------------
+--[[ INTEL EVENTS ]]
+-------------------------------------------------
+
+--[[disabled for now
+function Rule_IE_OpeningSpeech()
+
+	Util_StartIntel(EVENTS.IE_OpeningSpeech)
+	
+end]]
+
+
+function Rule_IE_Base_Takeover_Explained()
+
+    Util_StartIntel(EVENTS.IE_Base_Takeover_Explained)
+
+end
+
+function Rule_IE_First_Base_Objective_Notify()
+
+    Util_StartIntel(EVENTS.IE_First_Base_Objective_Notify )
+
+end
+
+function Rule_IE_BurnaBoyz_Objective_Notify()
+
+    Util_StartIntel(EVENTS.IE_BurnaBoyz_Objective_Notify)
+
+end
+
+function Rule_IE_KwikMekz_Objective_Notify()
+
+    Util_StartIntel(EVENTS.IE_KwikMekz_Objective_Notify )
+
+end
+
+
+function Rule_IE_RokkitRangaz_Objective_Notify()
+
+    Util_StartIntel(EVENTS.IE_RokkitRangaz_Objective_Notify )
+
+end
+
+
+function Rule_IE_Not_Enough_Boyz()
+
+    Util_StartIntel(EVENTS.IE_Not_Enough_Boyz)
+
+end
+
+
+function Rule_IE_Trainer_Objective_Given()
+
+    Util_StartIntel(EVENTS.IE_Trainer_Objective_Given)
+
+end
+
+
+function Rule_IE_Orks_Unified()
+
+    Util_StartIntel(EVENTS.IE_Orks_Unified)
+
+end
+
+
+function Rule_IE_Imperial_Base_Objective_Notify()
+
+    Util_StartIntel(EVENTS.IE_Imperial_Base_Objective_Notify)
+
+end
+
+
+function Rule_IE_Stop_Attacking_HQ()
+
+    Util_StartIntel(EVENTS.IE_Stop_Attacking_HQ)
+
+end
+
+function Rule_IE_Base_Takeover_Gloat_1()
+
+    Util_StartIntel(EVENTS.IE_Base_Takeover_Gloat_1)
+
+end
+
+
+function Rule_IE_Base_Takeover_Gloat_2()
+
+    Util_StartIntel(EVENTS.IE_Base_Takeover_Gloat_2)
+
+end
+
+
+function Rule_IE_Base_Takeover_Gloat_3()
+
+    Util_StartIntel(EVENTS.IE_Base_Takeover_Gloat_3)
+
+end
+
+
+function Rule_IE_Base_Takeover_Gloat_4()
+
+    Util_StartIntel(EVENTS.IE_Base_Takeover_Gloat_4)
+
+end
+
+
+function Rule_IE_Ambient_Dialogue_Warboss_Used_By_Crull()
+
+    Util_StartIntel(EVENTS.IE_Ambient_Dialogue_Warboss_Used_By_Crull)
+
+end
+
+
+function Rule_IE_Ambient_Dialogue_Titan()
+
+    Util_StartIntel(EVENTS.IE_Ambient_Dialogue_Titan)
+
+end
+
+
+function Rule_IE_Ambient_Dialogue_Crull_Persistant()
+
+    Util_StartIntel(EVENTS.IE_Ambient_Dialogue_Crull_Persistant)
+
+end
+
+
+function Rule_IE_Ambient_Dialogue_Imperials_Scared()
+
+    Util_StartIntel(EVENTS.IE_Ambient_Dialogue_Imperials_Scared)
+
+end
+
+
+function Rule_IE_Gorgutz_Returns()
+
+	Util_StartIntel(EVENTS.IE_Gorgutz_Returns)
+	
+end
+
+
+function Rule_IE_Gorgutz_Returns2()
+
+	Util_StartIntel(EVENTS.IE_Gorgutz_Returns2)
+	
+end
+
+
+function Rule_IE_SquiggothsCaptured()
+
+    Util_StartIntel(EVENTS.IE_SquiggothsCaptured)
+
+end
+
+-------------------------------------------------
+-------------------------------------------------
+-------------------------------------------------
+
+function Coop_Boot()
+  Coop_DetectRace()
+  Coop_LateStubs()
+  Coop_Orig_OnGameSetup()
+  Coop_TeamFix()
+  Coop_RemapPlayers()
+  Coop_ApplyTeamMap()
+  Coop_RemoveAllyStarts()
+  Rule_AddOneShot(Coop_RemoveAllyStarts, 1.5)
+  Coop_SetupWin()
+  Coop_DespawnAIStarts()
+  Coop_DisableWinRules()
+  OnInit()
+  Rule_AddInterval(Coop_LeaderWatch, 1.0)
+end
+
+function OnGameSetup()
+  Coop_ApplyStubs()
+  Rule_AddOneShot(Coop_Boot, 0.05)
+end

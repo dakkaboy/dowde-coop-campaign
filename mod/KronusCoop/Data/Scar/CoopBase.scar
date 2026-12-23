@@ -217,16 +217,123 @@ function Coop_LeaderWatch()
   end
 end
 
+function Coop_SetTeam(p, team)
+  if Coop_RealSetTeam ~= nil then
+    return Coop_RealSetTeam(p, team)
+  end
+  return Player_SetTeam(p, team)
+end
+
 function Coop_TeamFix()
   local n = World_GetPlayerCount()
   for i = 0, n - 1 do
     local p = World_GetPlayerAt(i)
     if Coop_IsAI(p) then
-      Player_SetTeam(p, 1)
+      Coop_SetTeam(p, 1)
     else
-      Player_SetTeam(p, 0)
+      Coop_SetTeam(p, 0)
     end
   end
+end
+
+function Coop_BuildPlayers()
+  local n = World_GetPlayerCount()
+  local all = {}
+  for i = 0, n - 1 do
+    local p = World_GetPlayerAt(i)
+    if Coop_IsAI(p) then
+      local id = i
+      if Player_GetID ~= nil then
+        local ok, v = pcall(Player_GetID, p)
+        if ok and tonumber(v) ~= nil then
+          id = tonumber(v)
+        end
+      end
+      table.insert(all, { p = p, id = id, idx = i })
+    end
+  end
+  table.sort(all, function(x, y)
+    if x.id ~= y.id then
+      return x.id < y.id
+    end
+    return x.idx < y.idx
+  end)
+  local ais = {}
+  local byrace = {}
+  for k = 1, table.getn(all) do
+    local p = all[k].p
+    ais[k] = p
+    local rn = nil
+    if Player_GetRaceName ~= nil then
+      local ok, v = pcall(Player_GetRaceName, p)
+      if ok then
+        rn = v
+      end
+    end
+    if rn ~= nil then
+      if byrace[rn] == nil then
+        byrace[rn] = {}
+      end
+      table.insert(byrace[rn], p)
+    end
+  end
+  Coop_AIList = ais
+  Coop_AIRace = byrace
+  Coop_LeaderP = Coop_Leader()
+end
+
+function Coop_ResolvePlayer(ph)
+  if Coop_AIList == nil then
+    Coop_BuildPlayers()
+  end
+  local leader = Coop_LeaderP
+  local m = nil
+  if type(Coop_PlayerMap) == "table" then
+    m = Coop_PlayerMap[ph]
+  end
+  if m == "L" or m == 0 then
+    return leader
+  end
+  if m == nil then
+    if ph == 0 then
+      return leader
+    end
+    m = ph
+  end
+  local r = nil
+  if Coop_OrigRace ~= nil then
+    r = Coop_OrigRace[ph]
+  end
+  local pool = nil
+  if r ~= nil then
+    pool = Coop_AIRace[r]
+  end
+  if pool ~= nil then
+    local rank = 0
+    for k = 0, ph do
+      if Coop_OrigRace[k] == r then
+        local mk = nil
+        if type(Coop_PlayerMap) == "table" then
+          mk = Coop_PlayerMap[k]
+        end
+        if mk ~= nil and mk ~= "L" and mk ~= 0 then
+          rank = rank + 1
+        end
+      end
+    end
+    if pool[rank] ~= nil then
+      return pool[rank]
+    end
+  end
+  local cnt = table.getn(Coop_AIList)
+  if cnt < 1 then
+    return leader
+  end
+  local kk = m
+  while kk > cnt do
+    kk = kk - cnt
+  end
+  return Coop_AIList[kk]
 end
 
 function Coop_ApplyTeamMap()
@@ -237,37 +344,15 @@ function Coop_ApplyTeamMap()
   if leader == nil then
     return
   end
+  if Coop_AIList == nil then
+    Coop_BuildPlayers()
+  end
   local n = World_GetPlayerCount()
-  local ais = {}
   for i = 0, n - 1 do
     local p = World_GetPlayerAt(i)
-    if Coop_IsAI(p) then
-      table.insert(ais, p)
-    else
-      Player_SetTeam(p, 0)
+    if not Coop_IsAI(p) then
+      Coop_SetTeam(p, 0)
     end
-  end
-  local cnt = table.getn(ais)
-  local function resolve(ph)
-    if type(Coop_PlayerMap) == "table" and Coop_PlayerMap[ph] ~= nil then
-      local m = Coop_PlayerMap[ph]
-      if m == "L" or m == 0 or cnt < 1 then
-        return leader
-      end
-      local k = m
-      while k > cnt do
-        k = k - cnt
-      end
-      return ais[k]
-    end
-    if ph == 0 or cnt < 1 then
-      return leader
-    end
-    local m = ph - 1
-    while m >= cnt do
-      m = m - cnt
-    end
-    return ais[m + 1]
   end
   for ph = 0, 31 do
     local team = Coop_TeamMap[ph]
@@ -275,9 +360,56 @@ function Coop_ApplyTeamMap()
       if team == "N" and TEAM_NEUTRAL ~= nil then
         team = TEAM_NEUTRAL
       end
-      local p = resolve(ph)
+      local p = Coop_ResolvePlayer(ph)
       if p ~= nil then
-        Player_SetTeam(p, team)
+        Coop_SetTeam(p, team)
+      end
+    end
+  end
+end
+
+function Coop_RemapPlayers()
+  Coop_BuildPlayers()
+  local resolve = Coop_ResolvePlayer
+  for k = 1, 16 do
+    local gn = "g_Player" .. k
+    local gv = _G[gn]
+    if type(gv) == "table" and rawget(gv, "coop_ph") ~= nil then
+      _G[gn] = resolve(rawget(gv, "coop_ph"))
+    end
+  end
+  local ge = _G["g_enemy"]
+  if type(ge) == "table" and rawget(ge, "coop_ph") ~= nil then
+    _G["g_enemy"] = resolve(rawget(ge, "coop_ph"))
+  end
+  local function phof(v)
+    if type(v) ~= "table" then
+      return nil
+    end
+    return rawget(v, "coop_ph")
+  end
+  for gk, gv in pairs(_G) do
+    local ph = phof(gv)
+    if ph ~= nil then
+      _G[gk] = resolve(ph)
+    end
+  end
+  for gk, gv in pairs(_G) do
+    if type(gv) == "table" and phof(gv) == nil then
+      for k2, v2 in pairs(gv) do
+        if type(v2) == "table" then
+          local p2 = phof(v2)
+          if p2 ~= nil then
+            gv[k2] = resolve(p2)
+          else
+            for k3, v3 in pairs(v2) do
+              local p3 = phof(v3)
+              if p3 ~= nil then
+                v2[k3] = resolve(p3)
+              end
+            end
+          end
+        end
       end
     end
   end
@@ -332,63 +464,6 @@ function Coop_DisableWinRules()
   Coop_RemoveTries = 0
   Rule_Remove(Coop_RemoveAnnihilate)
   Rule_AddInterval(Coop_RemoveAnnihilate, 0.05)
-end
-
-function Coop_RemapPlayers()
-  local n = World_GetPlayerCount()
-  local ais = {}
-  local localHuman = nil
-  for i = 0, n - 1 do
-    local p = World_GetPlayerAt(i)
-    if Coop_IsAI(p) then
-      table.insert(ais, p)
-    end
-  end
-  localHuman = Coop_Leader()
-  local cnt = table.getn(ais)
-  local function resolve(ph)
-    if type(Coop_PlayerMap) == "table" and Coop_PlayerMap[ph] ~= nil then
-      local m = Coop_PlayerMap[ph]
-      if m == "L" or m == 0 or cnt < 1 then
-        return localHuman
-      end
-      local k = m
-      while k > cnt do
-        k = k - cnt
-      end
-      return ais[k]
-    end
-    if ph == 0 or cnt < 1 then
-      return localHuman
-    end
-    local m = ph - 1
-    while m >= cnt do
-      m = m - cnt
-    end
-    return ais[m + 1]
-  end
-  for k = 1, 16 do
-    local gn = "g_Player" .. k
-    local gv = _G[gn]
-    if type(gv) == "table" and gv.coop_ph ~= nil then
-      _G[gn] = resolve(gv.coop_ph)
-    end
-  end
-  local ge = _G["g_enemy"]
-  if type(ge) == "table" and ge.coop_ph ~= nil then
-    _G["g_enemy"] = resolve(ge.coop_ph)
-  end
-  local tnames = {"t_Enemy_Players", "t_CPU_Players", "t_players", "cpu_player_name"}
-  for ti = 1, table.getn(tnames) do
-    local t = _G[tnames[ti]]
-    if type(t) == "table" then
-      for k, v in pairs(t) do
-        if type(v) == "table" and v.coop_ph ~= nil then
-          t[k] = resolve(v.coop_ph)
-        end
-      end
-    end
-  end
 end
 
 function Coop_SetupWin()
@@ -482,6 +557,10 @@ function Coop_EnterBuildingSafe(sg, eg)
 end
 
 function Coop_ApplyStubs()
+  if Coop_MissionMode == true and Coop_RealSetTeam == nil and Player_SetTeam ~= nil then
+    Coop_RealSetTeam = Player_SetTeam
+    Player_SetTeam = function(p, team) end
+  end
   if Coop_DefenderRace == nil then
     Coop_DefenderRace = "chaos_marine_race"
   end
@@ -503,7 +582,26 @@ function Coop_ApplyStubs()
   Setup_SetPlayerName = function(p, n) end
   Player_DoNotPrecache = function(p, t) end
   Setup_Player = function(idx, faction, race, team)
-    return { coop_ph = idx }
+    if Coop_OrigRace == nil then
+      Coop_OrigRace = {}
+    end
+    Coop_OrigRace[idx] = race
+    return { coop_ph = idx, coop_race = race }
+  end
+  if Coop_MissionMode == true and W40k_NoBuildZoneMarker ~= nil then
+    W40k_NoBuildZoneMarker = function(a, b)
+      return nil
+    end
+  end
+  if Coop_MissionMode == true and Entity_CreateBuildingMarker ~= nil and Coop_OrigCreateBuildingMarker == nil then
+    Coop_OrigCreateBuildingMarker = Entity_CreateBuildingMarker
+    Entity_CreateBuildingMarker = function(p, group, bp, marker, done)
+      pcall(Coop_OrigCreateBuildingMarker, p, group, bp, marker, done)
+      if type(group) == "string" and EGroup_Exists(group) == false then
+        pcall(EGroup_Create, group)
+      end
+      return nil
+    end
   end
   Misc_PlayerTeamColor = function(p, c) end
   Misc_ForceAutoSwitchTeamColor = function(p) end
@@ -520,6 +618,21 @@ function Coop_ApplyStubs()
 end
 
 function Coop_LateStubs()
+  if Coop_MissionMode == true and Entity_CreateBuildingMarker ~= nil and Coop_OrigCreateBuildingMarker == nil then
+    Coop_OrigCreateBuildingMarker = Entity_CreateBuildingMarker
+    Entity_CreateBuildingMarker = function(p, group, bp, marker, done)
+      pcall(Coop_OrigCreateBuildingMarker, p, group, bp, marker, done)
+      if type(group) == "string" and EGroup_Exists(group) == false then
+        pcall(EGroup_Create, group)
+      end
+      return nil
+    end
+  end
+  if Coop_MissionMode == true and W40k_NoBuildZoneMarker ~= nil then
+    W40k_NoBuildZoneMarker = function(a, b)
+      return nil
+    end
+  end
   if Coop_MissionMode ~= true or Coop_CpuOrig ~= nil then
     return
   end

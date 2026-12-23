@@ -157,7 +157,7 @@ function OnInit()
 	
 end
 
--- Scar_AddInit(OnInit) disabled for coop
+-- Scar_AddInit disabled for coop
 
 function Rule_FadeIn()
 
@@ -3073,9 +3073,7 @@ function Coop_Boot()
   Coop_SetupWin()
   Coop_DespawnAIStarts()
   Coop_DisableWinRules()
-  if OnInit ~= nil then
-    OnInit()
-  end
+  OnInit()
   Rule_AddInterval(Coop_LeaderWatch, 1.0)
 end
 
