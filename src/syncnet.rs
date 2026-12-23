@@ -1072,7 +1072,6 @@ fn client_thread(shared: Arc<ClientShared>, host: String, port: u16, password: S
                 let reply = read_line_timeout(&mut stream, &mut rbuf, Duration::from_secs(6));
                 match reply {
                     Some(l) if l.starts_with("WELCOME") => {
-                        shared.connected.store(1, Ordering::SeqCst);
                         first_fail = true;
                         backoff = Duration::from_millis(300);
                         let race = shared.race.load(Ordering::SeqCst);
@@ -1085,6 +1084,7 @@ fn client_thread(shared: Arc<ClientShared>, host: String, port: u16, password: S
                             }
                             Err(_) => {}
                         }
+                        shared.connected.store(1, Ordering::SeqCst);
                         if race != 0 {
                             let _ = stream.write_all(format!("IDENT {}\n", race).as_bytes());
                         }

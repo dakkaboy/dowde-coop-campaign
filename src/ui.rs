@@ -335,24 +335,25 @@ unsafe fn submit(st: &State, action: &str) {
     let _ = std::fs::write(&path, body.as_bytes());
 }
 
-unsafe fn sync_badge(st: &State, mgr: *mut c_void, slot: &AtomicUsize, name: &[u8], want: bool) {
+unsafe fn sync_badge(st: &State, mgr: *mut c_void, slot: &AtomicUsize, name: &[u8], want: bool, label: &str) -> bool {
     let mut scr = slot.load(Ordering::SeqCst) as *mut c_void;
     if scr.is_null() {
         if !want {
-            return;
+            return false;
         }
         scr = (st.api.load_screen)(mgr, name.as_ptr());
         if scr.is_null() {
-            return;
+            return false;
         }
         slot.store(scr as usize, Ordering::SeqCst);
-        log_line(&format!("badge loaded {:p}", scr));
+        log_line(&format!("badge {} loaded {:p}", label, scr));
     }
     let active = (st.api.is_active)(mgr, scr) != 0;
     if want && !active {
         (st.api.activate)(mgr, scr, 0);
         (st.api.flush)(mgr);
-        log_line("badge activated");
+        log_line(&format!("badge {} activated", label));
+        true
     } else if want && active {
         static TICK: AtomicU32 = AtomicU32::new(0);
         if TICK.fetch_add(1, Ordering::Relaxed) % 120 == 0 {
@@ -360,10 +361,31 @@ unsafe fn sync_badge(st: &State, mgr: *mut c_void, slot: &AtomicUsize, name: &[u
             (st.api.activate)(mgr, scr, 0);
             (st.api.flush)(mgr);
         }
+        true
     } else if !want && active {
         (st.api.deactivate)(mgr, scr);
         (st.api.flush)(mgr);
-        log_line("badge deactivated");
+        log_line(&format!("badge {} deactivated", label));
+        false
+    } else {
+        false
+    }
+}
+
+unsafe fn update_badges(st: &State, mgr: *mut c_void, bits: u32) {
+    let want_host = bits & 1 != 0;
+    let want_guest = bits & 2 != 0;
+    if !want_host {
+        sync_badge(st, mgr, &BADGE_HOST, b"coopbadgehost\0", false, "host");
+    }
+    if !want_guest {
+        sync_badge(st, mgr, &BADGE_GUEST, b"coopbadgeguest\0", false, "guest");
+    }
+    if want_host {
+        sync_badge(st, mgr, &BADGE_HOST, b"coopbadgehost\0", true, "host");
+    }
+    if want_guest {
+        sync_badge(st, mgr, &BADGE_GUEST, b"coopbadgeguest\0", true, "guest");
     }
 }
 
@@ -398,9 +420,9 @@ extern "C" fn hook_body(_sm: *mut c_void, _dt: f32) {
             submit(st, "join");
         }
         crate::control::control_tick();
+        crate::overlay::try_patch();
         let bits = crate::control::marker_bits();
-        sync_badge(st, mgr, &BADGE_HOST, b"coopbadgehost\0", bits & 1 != 0);
-        sync_badge(st, mgr, &BADGE_GUEST, b"coopbadgeguest\0", bits & 2 != 0);
+        update_badges(st, mgr, bits);
         crate::syncnet::syncnet_tick();
         crate::net::net_tick();
         crate::metamap::metamap_main_tick();

@@ -29,7 +29,6 @@ const SIM_VALIDATE: usize = 0xa06e0;
 const SIM_WORLD_GET_PLAYER_COUNT: usize = 0x12200;
 const SIM_WORLD_GET_PLAYER_AT: usize = 0x121e0;
 const SIM_DO_SQUAD_POINT: usize = 0xa3e50;
-const SIM_DO_ENTITY: usize = 0xa2200;
 const SIM_DO_ENTITY_GROUP: usize = 0xa22a0;
 const SIM_PLAYER_GET_NAME: usize = 0x64820;
 
@@ -983,33 +982,6 @@ unsafe fn advance_units(world: usize, keys: &[Key], sender: usize, group_owner: 
     }
 }
 
-unsafe fn selection_call(p: Players, grp: usize) -> bool {
-    let w40k = GetModuleHandleA(std::ptr::null()) as usize;
-    if w40k == 0 || grp == 0 {
-        return false;
-    }
-    let app = call1(w40k + W40K_GET_APP, 0);
-    if app == 0 {
-        return false;
-    }
-    let game = call1(w40k + W40K_GET_GAME, app);
-    if game == 0 {
-        return false;
-    }
-    let sel = call1(w40k + W40K_GET_SELECTION, game);
-    if sel == 0 || !readable(sel, 0x10) {
-        return false;
-    }
-    let vt = read_u64(sel);
-    if vt == 0 || !readable(vt, 0x20) {
-        return false;
-    }
-    let func: extern "C" fn(usize, usize) = std::mem::transmute(read_u64(vt + 0x10));
-    func(sel, grp);
-    let _ = p;
-    true
-}
-
 unsafe fn debug_sel_vec(p: Players) -> String {
     let w40k = GetModuleHandleA(std::ptr::null()) as usize;
     if w40k == 0 {
@@ -1080,22 +1052,6 @@ fn process_dev_commands(world: usize, p: Players) {
                 log("dev remote_clear");
             }
             "remote_selected" => {}
-            "select_local" => {
-                unsafe {
-                    let grp = read_u64(p.host + 0x18);
-                    log(&format!("dev select_local begin grp={:x}", grp));
-                    let ok = selection_call(p, grp);
-                    log(&format!("dev select_local ok={} grp={:x}", ok, grp));
-                }
-            }
-            "clear_local" => {
-                unsafe {
-                    let grp = read_u64(p.remote + 0x18);
-                    log(&format!("dev clear_local begin grp={:x}", grp));
-                    let ok = selection_call(p, grp);
-                    log(&format!("dev clear_local ok={} grp={:x}", ok, grp));
-                }
-            }
             "order" => {
                 if parts.len() >= 3 {
                     let who = if parts[1] == "remote" { p.remote } else { p.local };
@@ -1155,6 +1111,91 @@ fn process_dev_commands(world: usize, p: Players) {
 
 pub fn marker_bits() -> u32 {
     MARKER_BITS.load(Ordering::SeqCst)
+}
+
+pub fn world_marker_count() -> usize {
+    world_marker_worlds().len()
+}
+
+unsafe fn marker_world_pos(k: Key) -> Option<(f32, f32, f32, bool)> {
+    let world = world_global();
+    let sim = SIM.load(Ordering::SeqCst);
+    if world == 0 || sim == 0 {
+        return None;
+    }
+    if k.kind == 3 {
+        let factory = read_u64(world + 0x38);
+        if factory == 0 || !readable(factory, 0x10) {
+            return None;
+        }
+        let vt = read_u64(factory);
+        if vt == 0 || !readable(vt, 0x10) {
+            return None;
+        }
+        let get: extern "system" fn(usize, u32) -> usize = std::mem::transmute(read_u64(vt + 8));
+        let sq = get(factory, k.id);
+        if sq == 0 || !readable(sq, 0x28) {
+            return None;
+        }
+        let getpos: extern "system" fn(usize, *mut [f32; 3]) = std::mem::transmute(sim + 0x8ef10);
+        let mut p = [0f32; 3];
+        getpos(sq, &mut p);
+        Some((p[0], p[1], p[2], false))
+    } else if k.kind == 2 {
+        let factory = read_u64(world + 0x30);
+        if factory == 0 || !readable(factory, 0x10) {
+            return None;
+        }
+        let vt = read_u64(factory);
+        if vt == 0 || !readable(vt, 0x18) {
+            return None;
+        }
+        let get: extern "system" fn(usize, u32) -> usize = std::mem::transmute(read_u64(vt + 0x10));
+        let ent = get(factory, k.id);
+        if ent == 0 || !readable(ent, 0x80) {
+            return None;
+        }
+        let p = ((ent + 0x70) as *const f32);
+        Some((*p, *p.add(1), *p.add(2), true))
+    } else {
+        None
+    }
+}
+
+pub fn world_marker_worlds() -> Vec<(f32, f32, f32, u32)> {
+    let mut out = Vec::new();
+    let snap = table_snapshot();
+    if snap.is_empty() {
+        return out;
+    }
+    unsafe {
+        let world = world_global();
+        if world == 0 {
+            return out;
+        }
+        let p = match players_from(world) {
+            Some(v) => v,
+            None => return out,
+        };
+        for (k, owner) in snap.iter() {
+            let color = if *owner == p.host_id {
+                0xFF4D9BFFu32
+            } else if *owner == p.remote_id {
+                0xFFFF8C1Au32
+            } else {
+                continue;
+            };
+            if let Some((x, y, z, ent)) = marker_world_pos(*k) {
+                let lift = if ent { 5.0 } else { 3.0 };
+                out.push((x, y + lift, z, color));
+            }
+        }
+    }
+    out
+}
+
+pub fn world_marker_snapshot() -> Vec<(f32, f32, u32)> {
+    Vec::new()
 }
 
 fn set_marker_bits(bits: u32) {

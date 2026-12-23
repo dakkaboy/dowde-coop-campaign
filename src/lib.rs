@@ -3,6 +3,7 @@
 mod control;
 mod metamap;
 mod net;
+mod overlay;
 mod syncnet;
 mod ui;
 mod world;
@@ -30,6 +31,7 @@ static EARLY_ORIG_LOAD: fn() = early_orig_load;
 
 fn early_orig_load() {
     let _ = orig_module();
+    overlay::early_init();
 }
 
 fn orig_dir() -> Vec<u8> {
@@ -138,6 +140,7 @@ pub extern "C" fn GetDllInterface() -> usize {
     ui::ensure_init();
     metamap::ensure_init();
     control::ensure_init();
+    overlay::ensure_init();
     unsafe {
         let f = orig_fn(b"GetDllInterface\0");
         if f != 0 {
