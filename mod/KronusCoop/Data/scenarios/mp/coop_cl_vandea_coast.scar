@@ -1761,7 +1761,6 @@ function Coop_Boot()
   if OnInit ~= nil then
     OnInit()
   end
-  Rule_AddOneShot(Coop_SpawnAllyArmy, 2.5)
   Rule_AddInterval(Coop_LeaderWatch, 1.0)
 end
 

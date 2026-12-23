@@ -111,107 +111,6 @@ function Coop_RemoveAllyStarts()
   end
 end
 
-Coop_AllySquadTable = {
-  chaos_marine_race = { "chaos_squad_cultist", "chaos_squad_khorne_berserker" },
-  eldar_race = { "eldar_guardian_squad", "eldar_squad_banshees" },
-  guard_race = { "guard_squad_guardsmen", "guard_squad_kasrkin" },
-  necron_race = { "necron_basic_warrior_squad", "necron_immortal_squad" },
-  ork_race = { "ork_squad_slugga", "ork_squad_shoota_boy" },
-  space_marine_race = { "space_marine_squad_tactical", "space_marine_squad_scout" },
-  tau_race = { "tau_fire_warrior_squad", "tau_pathfinder_squad" },
-  sisters_race = { "sisters_squad_battle_sister", "sisters_squad_celestian" },
-  dark_eldar_race = { "dark_eldar_squad_warrior", "dark_eldar_squad_wych" },
-}
-
-Coop_AllySpawned = {}
-
-function Coop_PlayerRaceName(p)
-  if p ~= nil and Player_GetRaceName ~= nil then
-    local ok, rn = pcall(Player_GetRaceName, p)
-    if ok and type(rn) == "string" and rn ~= "" then
-      return rn
-    end
-  end
-  return Coop_CurrentRace()
-end
-
-function Coop_HQPos(p)
-  local pos = nil
-  local ok = pcall(EGroup_ForEach, Player_GetEntities(p), function(eg, idx, ent)
-    if pos == nil then
-      local okb, bn = pcall(Entity_GetBlueprintName, ent)
-      local bns = tostring(bn)
-      if okb and string.find(bns, "hq") ~= nil then
-        local okp, pp = pcall(Entity_GetPosition, ent)
-        if okp and pp ~= nil then
-          pos = pp
-        end
-      end
-    end
-  end)
-  if pos == nil and Player_GetStartPosition ~= nil then
-    local ok2, p2 = pcall(Player_GetStartPosition, p)
-    if ok2 and p2 ~= nil then
-      pos = p2
-    end
-  end
-  if pos == nil then
-    pos = World_Pos(0, 0, 0)
-  end
-  return pos
-end
-
-function Coop_RemoveAllyBuildings(p)
-  pcall(EGroup_ForEach, Player_GetEntities(p), function(eg, idx, ent)
-    local okb, isb = pcall(Entity_IsBuilding, ent)
-    if okb and isb then
-      pcall(Entity_SetHealth, ent, 0)
-    end
-  end)
-end
-
-function Coop_SpawnAllyArmy()
-  local leader = Coop_Leader()
-  if leader == nil then
-    return
-  end
-  local n = World_GetPlayerCount()
-  for i = 0, n - 1 do
-    local p = World_GetPlayerAt(i)
-    if Coop_IsAlly(p) then
-      local key = Coop_PlayerId(p)
-      if Coop_AllySpawned[key] ~= true then
-        local race = Coop_PlayerRaceName(p)
-        local tbl = Coop_AllySquadTable[race]
-        if tbl == nil then
-          tbl = Coop_AllySquadTable["space_marine_race"]
-        end
-        local pos = Coop_HQPos(leader)
-        local grp = "sg_CoopAlly_"..tostring(i)
-        local ok1, r1 = pcall(Util_CreateSquadsAtPositionEx, p, grp, tbl[1], pos, 2, 1)
-        local ok2, r2 = pcall(Util_CreateSquadsAtPositionEx, p, grp, tbl[2], pos, 1, 1)
-        if ok1 and ok2 then
-          Coop_AllySpawned[key] = true
-          print("Coop ally army: player="..tostring(Coop_Name(p)).." race="..tostring(race).." squads="..tostring(Player_GetSquadCount(p)).." bp="..tostring(tbl[1])..","..tostring(tbl[2]))
-        else
-          print("Coop ally army: player="..tostring(Coop_Name(p)).." race="..tostring(race).." failed ok1="..tostring(ok1).." r1="..tostring(r1).." ok2="..tostring(ok2).." r2="..tostring(r2))
-        end
-      end
-      if Player_HasBuildingsExcept(p, {}) then
-        Coop_RemoveAllyBuildings(p)
-      end
-    end
-  end
-  if Coop_AllySpawnedRetry == nil then
-    Coop_AllySpawnedRetry = 1
-    Rule_AddOneShot(Coop_SpawnAllyArmyRetry, 3.0)
-  end
-end
-
-function Coop_SpawnAllyArmyRetry()
-  Coop_SpawnAllyArmy()
-end
-
 Coop_LeaderHadBase = false
 Coop_LoseDeclared = false
 Coop_EnemiesHadBase = false
@@ -391,7 +290,6 @@ function Coop_Start()
   Coop_DisableWinRules()
   Coop_RemoveAllyStarts()
   Rule_AddOneShot(Coop_RemoveAllyStarts, 1.5)
-  Rule_AddOneShot(Coop_SpawnAllyArmy, 2.5)
   Rule_AddInterval(Coop_LeaderWatch, 1.0)
 end
 
