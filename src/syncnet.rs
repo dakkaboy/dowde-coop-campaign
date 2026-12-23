@@ -17,6 +17,7 @@ const MAGIC_SNAP: &[u8; 4] = b"KRNS";
 const MAGIC_WORLD: &[u8; 4] = b"KRNW";
 const MAGIC_EVT: &[u8; 4] = b"KRNE";
 const KIND_BATTLE_START: u16 = 1;
+pub const KIND_CONTROL: u16 = 2;
 const HELLO_EVENTS_VER: &str = "2";
 const WORLD_FULL_MARK: u32 = u32::MAX;
 const MAX_PAYLOAD: usize = 8 * 1024 * 1024;
@@ -287,8 +288,11 @@ fn broadcast_frame(frame: &[u8]) {
 }
 
 pub fn broadcast_battle_start(scen: &str) -> usize {
-    let payload = scen.as_bytes();
-    let frame = make_frame(MAGIC_EVT, KIND_BATTLE_START, 1, 0, fnv64(payload), payload);
+    broadcast_event(KIND_BATTLE_START, scen.as_bytes())
+}
+
+pub fn broadcast_event(kind: u16, payload: &[u8]) -> usize {
+    let frame = make_frame(MAGIC_EVT, kind, 1, 0, fnv64(payload), payload);
     let targets: Vec<Arc<Mutex<TcpStream>>> = match HOST_CONNS.lock() {
         Ok(g) => g.iter().filter(|c| c.2).map(|c| c.1.clone()).collect(),
         Err(_) => return 0,
@@ -301,8 +305,19 @@ pub fn broadcast_battle_start(scen: &str) -> usize {
             }
         }
     }
-    log(&format!("host: battle start event scen=[{}] sent={}", scen, sent));
+    log(&format!("host: event kind={} len={} sent={}", kind, payload.len(), sent));
     sent
+}
+
+pub fn send_client_ctrl(line: &str) -> bool {
+    let shared = match ACTIVE_CLIENT.lock() {
+        Ok(g) => g.clone(),
+        Err(_) => None,
+    };
+    match shared {
+        Some(s) => send_client_line(&s, line),
+        None => false,
+    }
 }
 
 pub fn password_of_last_request() -> String {
@@ -620,6 +635,8 @@ fn handle_client(gen: u64, mut stream: TcpStream, peer: String, password: String
                         log(&format!("host: {} world delta malformed [{}]", peer, line));
                     }
                 }
+            } else if line.starts_with("CTRL ") {
+                crate::control::on_host_line(&line);
             } else if line.starts_with("ACK") {
                 log(&format!("host: {} ack [{}]", peer, line));
             }
@@ -1000,6 +1017,8 @@ fn run_client_session(shared: &Arc<ClientShared>, mut stream: TcpStream) -> bool
                 let scen = String::from_utf8_lossy(&payload).trim().to_string();
                 log(&format!("client: battle start event scen=[{}]", scen));
                 crate::net::request_auto_join(&scen);
+            } else if kind == KIND_CONTROL {
+                crate::control::on_state_payload(&payload);
             } else {
                 log(&format!("client: unknown event kind={}", kind));
             }

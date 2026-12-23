@@ -2,7 +2,7 @@
 
 use std::ffi::c_void;
 use std::ptr;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
 
 type HModule = *mut c_void;
 
@@ -92,6 +92,8 @@ struct State {
 
 static INIT_STATE: AtomicU32 = AtomicU32::new(0);
 static PENDING: AtomicU32 = AtomicU32::new(0);
+static BADGE_HOST: AtomicUsize = AtomicUsize::new(0);
+static BADGE_GUEST: AtomicUsize = AtomicUsize::new(0);
 static mut STATE: *mut State = ptr::null_mut();
 
 #[repr(C)]
@@ -333,6 +335,38 @@ unsafe fn submit(st: &State, action: &str) {
     let _ = std::fs::write(&path, body.as_bytes());
 }
 
+unsafe fn sync_badge(st: &State, mgr: *mut c_void, slot: &AtomicUsize, name: &[u8], want: bool) {
+    let mut scr = slot.load(Ordering::SeqCst) as *mut c_void;
+    if scr.is_null() {
+        if !want {
+            return;
+        }
+        scr = (st.api.load_screen)(mgr, name.as_ptr());
+        if scr.is_null() {
+            return;
+        }
+        slot.store(scr as usize, Ordering::SeqCst);
+        log_line(&format!("badge loaded {:p}", scr));
+    }
+    let active = (st.api.is_active)(mgr, scr) != 0;
+    if want && !active {
+        (st.api.activate)(mgr, scr, 0);
+        (st.api.flush)(mgr);
+        log_line("badge activated");
+    } else if want && active {
+        static TICK: AtomicU32 = AtomicU32::new(0);
+        if TICK.fetch_add(1, Ordering::Relaxed) % 120 == 0 {
+            (st.api.deactivate)(mgr, scr);
+            (st.api.activate)(mgr, scr, 0);
+            (st.api.flush)(mgr);
+        }
+    } else if !want && active {
+        (st.api.deactivate)(mgr, scr);
+        (st.api.flush)(mgr);
+        log_line("badge deactivated");
+    }
+}
+
 extern "C" fn hook_body(_sm: *mut c_void, _dt: f32) {
     unsafe {
         let stp = STATE;
@@ -363,6 +397,10 @@ extern "C" fn hook_body(_sm: *mut c_void, _dt: f32) {
         if pend & BIT_JOIN != 0 {
             submit(st, "join");
         }
+        crate::control::control_tick();
+        let bits = crate::control::marker_bits();
+        sync_badge(st, mgr, &BADGE_HOST, b"coopbadgehost\0", bits & 1 != 0);
+        sync_badge(st, mgr, &BADGE_GUEST, b"coopbadgeguest\0", bits & 2 != 0);
         crate::syncnet::syncnet_tick();
         crate::net::net_tick();
         crate::metamap::metamap_main_tick();

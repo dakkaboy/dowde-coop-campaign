@@ -1,5 +1,6 @@
 #![allow(non_snake_case)]
 
+mod control;
 mod metamap;
 mod net;
 mod syncnet;
@@ -136,6 +137,7 @@ pub extern "C" fn GetDllInterface() -> usize {
     register_orig_libs();
     ui::ensure_init();
     metamap::ensure_init();
+    control::ensure_init();
     unsafe {
         let f = orig_fn(b"GetDllInterface\0");
         if f != 0 {

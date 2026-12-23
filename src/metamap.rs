@@ -462,6 +462,10 @@ fn campaign_backend() -> Option<(Backend, usize, usize)> {
     None
 }
 
+pub fn sync_role_code() -> u32 {
+    SYNC_ROLE.load(Ordering::SeqCst)
+}
+
 pub fn is_dxp3_mode() -> bool {
     if let Some(b) = marker_backend() {
         return b == Backend::Dxp3;
