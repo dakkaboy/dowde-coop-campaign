@@ -63,6 +63,16 @@ fn log(msg: &str) {
     }
 }
 
+fn join_filter(raw: &str) -> String {
+    if let Some(pos) = raw.rfind('@') {
+        return raw[..pos].trim().to_string();
+    }
+    if raw.trim().parse::<std::net::IpAddr>().is_ok() {
+        return String::new();
+    }
+    raw.trim().to_string()
+}
+
 fn parse_request(body: &str) -> Option<(String, String, String, String)> {
     let mut action = String::new();
     let mut host = String::new();
@@ -664,7 +674,7 @@ pub fn request_auto_join(scen: &str) {
 fn start_auto_join(scen: &str) {
     let pass = crate::syncnet::password_of_last_request();
     if let Ok(mut h) = HOST_FILTER.lock() {
-        *h = scen.to_string();
+        *h = String::new();
     }
     if let Ok(mut s) = HOST_SCEN.lock() {
         *s = SCENARIO.to_string();
@@ -734,7 +744,7 @@ unsafe fn handle_auto_join(stage: u32) {
     if mode == MODE_JOIN && stage == 3 && JOIN_SENT.load(Ordering::Relaxed) == 0 {
         let pass = crate::syncnet::password_of_last_request();
         if let Ok(mut h) = HOST_FILTER.lock() {
-            *h = scen.clone();
+            *h = String::new();
         }
         if let Ok(mut p) = PASSWORD.lock() {
             *p = pass.clone();
@@ -788,7 +798,7 @@ unsafe fn tick() {
             MODE_HOST
         };
         if let Ok(mut h) = HOST_FILTER.lock() {
-            *h = host.clone();
+            *h = if mode == MODE_JOIN { join_filter(&host) } else { host.clone() };
         }
         if let Ok(mut s) = HOST_SCEN.lock() {
             if host.to_ascii_lowercase().starts_with("coop_") {
@@ -1238,6 +1248,13 @@ mod tests {
         }
         assert_eq!(count, 23);
         assert!(linear_mission_table("ms99").is_none());
+    }
+
+    #[test]
+    fn join_host_parsing() {
+        assert_eq!(join_filter("Dakkaboy@192.168.1.5"), "Dakkaboy");
+        assert_eq!(join_filter("192.168.1.5"), "");
+        assert_eq!(join_filter("Dakkaboy"), "Dakkaboy");
     }
 
     #[test]

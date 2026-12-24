@@ -1194,8 +1194,9 @@ fn apply_request(req: &Request) {
             let _ = crate::metamap::metamap_sync_set_role(2);
         }
         let role = crate::metamap::metamap_sync_role();
-        log(&format!("request join host={} port={} forced={} race={} sync_role={}", req.host, port, forced, req.race, role));
-        start_client_race(&req.host, port, req.pass.clone(), req.race);
+        let addr = req.host.rsplit_once('@').map(|(_, b)| b.trim()).unwrap_or(req.host.trim());
+        log(&format!("request join host={} addr={} port={} forced={} race={} sync_role={}", req.host, addr, port, forced, req.race, role));
+        start_client_race(addr, port, req.pass.clone(), req.race);
     } else if req.action.eq_ignore_ascii_case("host") || req.action.eq_ignore_ascii_case("campaign_test") || req.action.eq_ignore_ascii_case("campaigntest") {
         if !forced {
             let _ = crate::metamap::metamap_sync_set_role(1);
