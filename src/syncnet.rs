@@ -18,7 +18,37 @@ const MAGIC_WORLD: &[u8; 4] = b"KRNW";
 const MAGIC_EVT: &[u8; 4] = b"KRNE";
 const KIND_BATTLE_START: u16 = 1;
 pub const KIND_CONTROL: u16 = 2;
+pub const KIND_CURSOR: u16 = 4;
 const HELLO_EVENTS_VER: &str = "2";
+
+#[repr(C)]
+struct CursorPoint {
+    x: i32,
+    y: i32,
+}
+
+#[repr(C)]
+struct CursorRect {
+    left: i32,
+    top: i32,
+    right: i32,
+    bottom: i32,
+}
+
+#[link(name = "user32")]
+extern "system" {
+    fn GetCursorPos(p: *mut CursorPoint) -> i32;
+    fn ScreenToClient(hwnd: *mut std::ffi::c_void, p: *mut CursorPoint) -> i32;
+    fn GetClientRect(hwnd: *mut std::ffi::c_void, r: *mut CursorRect) -> i32;
+    fn EnumWindows(cb: extern "system" fn(*mut std::ffi::c_void, isize) -> i32, lp: isize) -> i32;
+    fn GetWindowThreadProcessId(hwnd: *mut std::ffi::c_void, pid: *mut u32) -> u32;
+    fn IsWindowVisible(hwnd: *mut std::ffi::c_void) -> i32;
+}
+
+#[link(name = "kernel32")]
+extern "system" {
+    fn GetCurrentProcessId() -> u32;
+}
 const WORLD_FULL_MARK: u32 = u32::MAX;
 const MAX_PAYLOAD: usize = 8 * 1024 * 1024;
 const DEFAULT_PORT: u16 = 25565;
@@ -41,6 +71,60 @@ static TICKS: AtomicU32 = AtomicU32::new(0);
 static LAST_BODY: Mutex<String> = Mutex::new(String::new());
 static ENV_FORCED: AtomicU32 = AtomicU32::new(0);
 static ENV_FORCED_INIT: AtomicU32 = AtomicU32::new(0);
+static REMOTE_CURSOR_X: AtomicU32 = AtomicU32::new(0);
+static REMOTE_CURSOR_Y: AtomicU32 = AtomicU32::new(0);
+static REMOTE_CURSOR_VALID: AtomicU32 = AtomicU32::new(0);
+static REMOTE_CURSOR_MS: AtomicU64 = AtomicU64::new(0);
+static REMOTE_CURSOR_LOG_MS: AtomicU64 = AtomicU64::new(0);
+static HOST_CURSOR_SEND_MS: AtomicU64 = AtomicU64::new(0);
+
+fn encode_cursor_payload(nx: f32, ny: f32, valid: bool) -> String {
+    format!("{:.4},{:.4},{}", nx.clamp(0.0, 1.0), ny.clamp(0.0, 1.0), if valid { 1 } else { 0 })
+}
+
+fn parse_cursor_payload(bytes: &[u8]) -> Option<(f32, f32, bool)> {
+    let s = std::str::from_utf8(bytes).ok()?.trim();
+    let mut it = s.split(',');
+    let x: f32 = it.next()?.trim().parse().ok()?;
+    let y: f32 = it.next()?.trim().parse().ok()?;
+    let v: u32 = it.next()?.trim().parse().ok()?;
+    if it.next().is_some() {
+        return None;
+    }
+    if !x.is_finite() || !y.is_finite() {
+        return None;
+    }
+    let valid = v != 0;
+    if valid && (x < 0.0 || x > 1.0 || y < 0.0 || y > 1.0) {
+        return None;
+    }
+    Some((x.clamp(0.0, 1.0), y.clamp(0.0, 1.0), valid))
+}
+
+fn normalize_cursor(px: i32, py: i32, w: i32, h: i32) -> (f32, f32, bool) {
+    if w <= 0 || h <= 0 {
+        return (0.0, 0.0, false);
+    }
+    let inside = px >= 0 && py >= 0 && px < w && py < h;
+    ((px as f32 / w as f32).clamp(0.0, 1.0), (py as f32 / h as f32).clamp(0.0, 1.0), inside)
+}
+
+fn parse_cursor_override(v: &str) -> Option<(f32, f32, bool)> {
+    let parts: Vec<&str> = v.trim().split(',').collect();
+    if parts.len() < 2 {
+        return None;
+    }
+    let x: f32 = parts[0].trim().parse().ok()?;
+    let y: f32 = parts[1].trim().parse().ok()?;
+    let valid = if parts.len() >= 3 { parts[2].trim() != "0" } else { true };
+    if !x.is_finite() || !y.is_finite() {
+        return None;
+    }
+    if valid && (x < 0.0 || x > 1.0 || y < 0.0 || y > 1.0) {
+        return None;
+    }
+    Some((x.clamp(0.0, 1.0), y.clamp(0.0, 1.0), valid))
+}
 
 struct HostState {
     world: Option<World>,
@@ -292,6 +376,10 @@ pub fn broadcast_battle_start(scen: &str) -> usize {
 }
 
 pub fn broadcast_event(kind: u16, payload: &[u8]) -> usize {
+    broadcast_event_impl(kind, payload, true)
+}
+
+fn broadcast_event_impl(kind: u16, payload: &[u8], write_log: bool) -> usize {
     let frame = make_frame(MAGIC_EVT, kind, 1, 0, fnv64(payload), payload);
     let targets: Vec<Arc<Mutex<TcpStream>>> = match HOST_CONNS.lock() {
         Ok(g) => g.iter().filter(|c| c.2).map(|c| c.1.clone()).collect(),
@@ -305,8 +393,99 @@ pub fn broadcast_event(kind: u16, payload: &[u8]) -> usize {
             }
         }
     }
-    log(&format!("host: event kind={} len={} sent={}", kind, payload.len(), sent));
+    if write_log {
+        log(&format!("host: event kind={} len={} sent={}", kind, payload.len(), sent));
+    }
     sent
+}
+
+extern "system" fn cursor_enum_cb(hwnd: *mut std::ffi::c_void, lp: isize) -> i32 {
+    unsafe {
+        let st = &mut *(lp as *mut (u32, usize, i64));
+        let mut pid: u32 = 0;
+        GetWindowThreadProcessId(hwnd, &mut pid);
+        if pid == st.0 && IsWindowVisible(hwnd) != 0 {
+            let mut rc = CursorRect { left: 0, top: 0, right: 0, bottom: 0 };
+            if GetClientRect(hwnd, &mut rc) != 0 {
+                let area = (rc.right - rc.left) as i64 * (rc.bottom - rc.top) as i64;
+                if area > st.2 {
+                    st.1 = hwnd as usize;
+                    st.2 = area;
+                }
+            }
+        }
+        1
+    }
+}
+
+unsafe fn game_window() -> usize {
+    let mut st = (GetCurrentProcessId(), 0usize, 0i64);
+    EnumWindows(cursor_enum_cb, &mut st as *mut (u32, usize, i64) as isize);
+    st.1
+}
+
+unsafe fn live_cursor_norm() -> (f32, f32, bool) {
+    let hwnd = game_window();
+    if hwnd == 0 {
+        return (0.0, 0.0, false);
+    }
+    let mut pt = CursorPoint { x: 0, y: 0 };
+    if GetCursorPos(&mut pt) == 0 {
+        return (0.0, 0.0, false);
+    }
+    if ScreenToClient(hwnd as *mut std::ffi::c_void, &mut pt) == 0 {
+        return (0.0, 0.0, false);
+    }
+    let mut rc = CursorRect { left: 0, top: 0, right: 0, bottom: 0 };
+    if GetClientRect(hwnd as *mut std::ffi::c_void, &mut rc) == 0 {
+        return (0.0, 0.0, false);
+    }
+    normalize_cursor(pt.x, pt.y, rc.right - rc.left, rc.bottom - rc.top)
+}
+
+pub fn cursor_host_tick() {
+    if HOST_RUNNING.load(Ordering::SeqCst) == 0 {
+        return;
+    }
+    if !crate::ui::campaign_view_active() {
+        return;
+    }
+    let clients = HOST_CONNS.lock().map(|g| g.iter().filter(|c| c.2).count()).unwrap_or(0);
+    if clients == 0 {
+        return;
+    }
+    let now = now_ms() as u64;
+    if now.saturating_sub(HOST_CURSOR_SEND_MS.load(Ordering::Relaxed)) < 40 {
+        return;
+    }
+    HOST_CURSOR_SEND_MS.store(now, Ordering::Relaxed);
+    let (nx, ny, valid) = match std::env::var("KRONUS_CURSOR_TEST").ok().and_then(|v| parse_cursor_override(&v)) {
+        Some(v) => v,
+        None => unsafe { live_cursor_norm() },
+    };
+    let payload = encode_cursor_payload(nx, ny, valid);
+    broadcast_event_impl(KIND_CURSOR, payload.as_bytes(), false);
+}
+
+pub fn remote_cursor() -> Option<(f32, f32)> {
+    if REMOTE_CURSOR_VALID.load(Ordering::SeqCst) == 0 {
+        return None;
+    }
+    let last = REMOTE_CURSOR_MS.load(Ordering::SeqCst);
+    if last == 0 || (now_ms() as u64).saturating_sub(last) > 1500 {
+        return None;
+    }
+    let x = f32::from_bits(REMOTE_CURSOR_X.load(Ordering::SeqCst));
+    let y = f32::from_bits(REMOTE_CURSOR_Y.load(Ordering::SeqCst));
+    if !x.is_finite() || !y.is_finite() || !(0.0..=1.0).contains(&x) || !(0.0..=1.0).contains(&y) {
+        return None;
+    }
+    Some((x, y))
+}
+
+pub fn clear_remote_cursor() {
+    REMOTE_CURSOR_VALID.store(0, Ordering::SeqCst);
+    REMOTE_CURSOR_MS.store(0, Ordering::SeqCst);
 }
 
 pub fn send_client_ctrl(line: &str) -> bool {
@@ -1019,6 +1198,20 @@ fn run_client_session(shared: &Arc<ClientShared>, mut stream: TcpStream) -> bool
                 crate::net::request_auto_join(&scen);
             } else if kind == KIND_CONTROL {
                 crate::control::on_state_payload(&payload);
+            } else if kind == KIND_CURSOR {
+                if let Some((x, y, valid)) = parse_cursor_payload(&payload) {
+                    REMOTE_CURSOR_X.store(x.to_bits(), Ordering::SeqCst);
+                    REMOTE_CURSOR_Y.store(y.to_bits(), Ordering::SeqCst);
+                    REMOTE_CURSOR_VALID.store(if valid { 1 } else { 0 }, Ordering::SeqCst);
+                    let now = now_ms() as u64;
+                    REMOTE_CURSOR_MS.store(now, Ordering::SeqCst);
+                    if now.saturating_sub(REMOTE_CURSOR_LOG_MS.load(Ordering::Relaxed)) > 1000 {
+                        REMOTE_CURSOR_LOG_MS.store(now, Ordering::Relaxed);
+                        log(&format!("client: cursor x={:.3} y={:.3} valid={}", x, y, valid));
+                    }
+                } else {
+                    log("client: bad cursor payload");
+                }
             } else {
                 log(&format!("client: unknown event kind={}", kind));
             }
@@ -1148,12 +1341,14 @@ pub fn start_client_race(host: &str, port: u16, password: String, race: u32) {
         *g = None;
     }
     let shared = start_client_instance(host, port, &password, race, sync_root());
+    clear_remote_cursor();
     if let Ok(mut g) = ACTIVE_CLIENT.lock() {
         *g = Some(shared);
     }
 }
 
 pub fn stop_client() {
+    clear_remote_cursor();
     if let Ok(mut g) = ACTIVE_CLIENT.lock() {
         if let Some(c) = g.take() {
             c.stop();
@@ -1873,6 +2068,25 @@ mod tests {
         assert_ne!(MAGIC_EVT, MAGIC_WORLD);
         assert_eq!(HELLO_EVENTS_VER, "2");
         assert_ne!(HELLO_EVENTS_VER, "1");
+    }
+
+    #[test]
+    fn cursor_payload_and_normalization() {
+        let p = encode_cursor_payload(0.5, 0.25, true);
+        assert_eq!(p, "0.5000,0.2500,1");
+        assert_eq!(parse_cursor_payload(p.as_bytes()), Some((0.5, 0.25, true)));
+        assert_eq!(parse_cursor_payload(b"0.2,0.3,0"), Some((0.2, 0.3, false)));
+        assert!(parse_cursor_payload(b"1.2,0.3,1").is_none());
+        assert!(parse_cursor_payload(b"-0.1,0.3,1").is_none());
+        assert!(parse_cursor_payload(b"bad").is_none());
+        assert!(parse_cursor_payload(b"0.1,0.2,1,9").is_none());
+        assert_eq!(normalize_cursor(50, 25, 200, 100), (0.25, 0.25, true));
+        assert_eq!(normalize_cursor(250, 25, 200, 100), (1.0, 0.25, false));
+        assert_eq!(normalize_cursor(-10, 25, 200, 100), (0.0, 0.25, false));
+        assert_eq!(normalize_cursor(10, 10, 0, 100), (0.0, 0.0, false));
+        assert_eq!(parse_cursor_override("0.5,0.5"), Some((0.5, 0.5, true)));
+        assert_eq!(parse_cursor_override("0.25,0.75,0"), Some((0.25, 0.75, false)));
+        assert!(parse_cursor_override("2,0.5").is_none());
     }
 
     #[test]

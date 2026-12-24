@@ -1,0 +1,562 @@
+Screen = {
+	version = 4,
+	Widgets = {
+		type = "Group",
+		name = "grp_Screen",
+		position = {
+			0,
+			0,
+		},
+		HitArea = {
+			{
+				type = "Rectangle",
+				size = {
+					1,
+					1,
+				},
+				position = {
+					0,
+					0,
+				},
+			},
+		},
+		Children = {
+			{
+				type = "Group",
+				style = {
+					"DefaultStyles",
+					"defStyleGroup",
+				},
+				position = {
+					0,
+					0,
+				},
+				HitArea = {
+					{
+						type = "Rectangle",
+						size = {
+							1,
+							1,
+						},
+						position = {
+							0,
+							0,
+						},
+					},
+				},
+				name = "bgShadow",
+				Presentation = {
+					Art = {
+						{
+							type = "Graphic",
+							ID = 18289,
+							texture = "art/ui/textures/bg_shadow.tga",
+							states = {
+								"Normal",
+								"Active",
+								"Hover",
+								"Disabled",
+							},
+						},
+						{
+							type = "Rectangle",
+							position = {
+								0,
+								0.95703,
+							},
+							ID = 208591,
+							size = {
+								1,
+								0.04297,
+							},
+							states = {
+								"Normal",
+								"Active",
+								"Hover",
+								"Disabled",
+							},
+						},
+					},
+				},
+				size = {
+					1,
+					1,
+				},
+			},
+			{
+				type = "Group",
+				HitArea = {
+					{
+						type = "Rectangle",
+						size = {
+							1,
+							1,
+						},
+						position = {
+							0,
+							0,
+						},
+					},
+				},
+				name = "grpPopup",
+				position = {
+					0.22000,
+					0.10000,
+				},
+				Children = {
+					{
+						type = "TextLabel",
+						text = "Комнаты",
+						HitArea = {
+							{
+								type = "Rectangle",
+								size = {
+									1,
+									1,
+								},
+								position = {
+									0,
+									0,
+								},
+							},
+						},
+						style = {
+							"UIStyles",
+							"Popup_Info_Text_Entry",
+						},
+						position = {
+							0.040,
+							0.025,
+						},
+						name = "txtRoomsTitle",
+						Presentation = {
+							Art = {
+								{
+									type = "Text",
+									textColourBottom = {
+										20,
+										14,
+										10,
+										255,
+									},
+									horzAlign = "Left",
+									ID = 259567,
+									textColourTop = {
+										20,
+										14,
+										10,
+										255,
+									},
+									fontname = "quorum medium bold16",
+									states = {
+										"Normal",
+										"Active",
+										"Hover",
+										"Disabled",
+									},
+								},
+							},
+						},
+						size = {
+							0.48,
+							0.042,
+						},
+					},
+					{
+						type = "TextLabel",
+						text = "Поиск комнат...",
+						HitArea = {
+							{
+								type = "Rectangle",
+								size = {
+									1,
+									1,
+								},
+								position = {
+									0,
+									0,
+								},
+							},
+						},
+						style = {
+							"UIStyles",
+							"Popup_Info_Text_Entry",
+						},
+						position = {
+							0.040,
+							0.078,
+						},
+						name = "txtRoomsStatus",
+						Presentation = {
+							Art = {
+								{
+									type = "Text",
+									textColourBottom = {
+										110,
+										24,
+										18,
+										255,
+									},
+									horzAlign = "Centre",
+									ID = 259567,
+									textColourTop = {
+										110,
+										24,
+										18,
+										255,
+									},
+									fontname = "quorum medium bold16",
+									states = {
+										"Normal",
+										"Active",
+										"Hover",
+										"Disabled",
+									},
+								},
+							},
+						},
+						size = {
+							0.48,
+							0.040,
+						},
+					},
+					{
+						type = "Button",
+						text = "",
+						HitArea = {
+							{
+								type = "Rectangle",
+								size = {
+									1,
+									1,
+								},
+								position = {
+									0,
+									0,
+								},
+							},
+						},
+						name = "btnRoom1",
+						position = {
+							0.040,
+							0.1280,
+						},
+						style = {
+							"UIStyles",
+							"btn_Accept_16pt_WXP_1",
+						},
+						size = {
+							0.480,
+							0.060,
+						},
+					},
+					{
+						type = "Button",
+						text = "",
+						HitArea = {
+							{
+								type = "Rectangle",
+								size = {
+									1,
+									1,
+								},
+								position = {
+									0,
+									0,
+								},
+							},
+						},
+						name = "btnRoom2",
+						position = {
+							0.040,
+							0.1980,
+						},
+						style = {
+							"UIStyles",
+							"btn_Accept_16pt_WXP_1",
+						},
+						size = {
+							0.480,
+							0.060,
+						},
+					},
+					{
+						type = "Button",
+						text = "",
+						HitArea = {
+							{
+								type = "Rectangle",
+								size = {
+									1,
+									1,
+								},
+								position = {
+									0,
+									0,
+								},
+							},
+						},
+						name = "btnRoom3",
+						position = {
+							0.040,
+							0.2680,
+						},
+						style = {
+							"UIStyles",
+							"btn_Accept_16pt_WXP_1",
+						},
+						size = {
+							0.480,
+							0.060,
+						},
+					},
+					{
+						type = "Button",
+						text = "",
+						HitArea = {
+							{
+								type = "Rectangle",
+								size = {
+									1,
+									1,
+								},
+								position = {
+									0,
+									0,
+								},
+							},
+						},
+						name = "btnRoom4",
+						position = {
+							0.040,
+							0.3380,
+						},
+						style = {
+							"UIStyles",
+							"btn_Accept_16pt_WXP_1",
+						},
+						size = {
+							0.480,
+							0.060,
+						},
+					},
+					{
+						type = "Button",
+						text = "",
+						HitArea = {
+							{
+								type = "Rectangle",
+								size = {
+									1,
+									1,
+								},
+								position = {
+									0,
+									0,
+								},
+							},
+						},
+						name = "btnRoom5",
+						position = {
+							0.040,
+							0.4080,
+						},
+						style = {
+							"UIStyles",
+							"btn_Accept_16pt_WXP_1",
+						},
+						size = {
+							0.480,
+							0.060,
+						},
+					},
+					{
+						type = "Button",
+						text = "",
+						HitArea = {
+							{
+								type = "Rectangle",
+								size = {
+									1,
+									1,
+								},
+								position = {
+									0,
+									0,
+								},
+							},
+						},
+						name = "btnRoom6",
+						position = {
+							0.040,
+							0.4780,
+						},
+						style = {
+							"UIStyles",
+							"btn_Accept_16pt_WXP_1",
+						},
+						size = {
+							0.480,
+							0.060,
+						},
+					},
+					{
+						type = "Button",
+						text = "",
+						HitArea = {
+							{
+								type = "Rectangle",
+								size = {
+									1,
+									1,
+								},
+								position = {
+									0,
+									0,
+								},
+							},
+						},
+						name = "btnRoom7",
+						position = {
+							0.040,
+							0.5480,
+						},
+						style = {
+							"UIStyles",
+							"btn_Accept_16pt_WXP_1",
+						},
+						size = {
+							0.480,
+							0.060,
+						},
+					},
+					{
+						type = "Button",
+						text = "",
+						HitArea = {
+							{
+								type = "Rectangle",
+								size = {
+									1,
+									1,
+								},
+								position = {
+									0,
+									0,
+								},
+							},
+						},
+						name = "btnRoom8",
+						position = {
+							0.040,
+							0.6180,
+						},
+						style = {
+							"UIStyles",
+							"btn_Accept_16pt_WXP_1",
+						},
+						size = {
+							0.480,
+							0.060,
+						},
+					},
+					{
+						type = "Button",
+						text = "Обновить",
+						HitArea = {
+							{
+								type = "Rectangle",
+								size = {
+									1,
+									1,
+								},
+								position = {
+									0,
+									0,
+								},
+							},
+						},
+						name = "btnRoomsRefresh",
+						position = {
+							0.040,
+							0.710,
+						},
+						style = {
+							"UIStyles",
+							"btn_Accept_16pt_WXP_1",
+						},
+						size = {
+							0.220,
+							0.060,
+						},
+					},
+					{
+						type = "Button",
+						text = "Назад",
+						HitArea = {
+							{
+								type = "Rectangle",
+								size = {
+									1,
+									1,
+								},
+								position = {
+									0,
+									0,
+								},
+							},
+						},
+						name = "btnRoomsBack",
+						position = {
+							0.300,
+							0.710,
+						},
+						style = {
+							"UIStyles",
+							"btn_Accept_16pt_WXP_1",
+						},
+						size = {
+							0.220,
+							0.060,
+						},
+					},
+				},
+				style = {
+					"DefaultStyles",
+					"defStyleGroup",
+				},
+				Presentation = {
+					Art = {
+						{
+							type = "Graphic",
+							position = {
+								0.02667,
+								0.02003,
+							},
+							ID = 17324,
+							size = {
+								0.94667,
+								0.95994,
+							},
+							texture = "generic:art/ui/textures/bg_popup_med.tga",
+							states = {
+								"Normal",
+								"Active",
+								"Hover",
+								"Disabled",
+							},
+						},
+					},
+				},
+				size = {
+					0.56000,
+					0.80000,
+				},
+			},
+		},
+		size = {
+			1,
+			1,
+		},
+	},
+}

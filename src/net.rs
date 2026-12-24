@@ -23,6 +23,7 @@ const MODE_HOST: u32 = 1;
 const MODE_JOIN: u32 = 2;
 const MODE_START: u32 = 3;
 const MODE_CAMPAIGN_TEST: u32 = 4;
+const MODE_SCAN: u32 = 5;
 
 static MODE: AtomicU32 = AtomicU32::new(MODE_NONE);
 static STAGE: AtomicU32 = AtomicU32::new(0);
@@ -46,6 +47,7 @@ static PENDING_CAMPAIGN: Mutex<Option<String>> = Mutex::new(None);
 static PENDING_NATIVE: Mutex<Option<(String, usize)>> = Mutex::new(None);
 static AUTO_JOIN: Mutex<Option<String>> = Mutex::new(None);
 static SESSIONS: Mutex<Vec<(String, [usize; 2])>> = Mutex::new(Vec::new());
+static SELECTED_ROOM: Mutex<String> = Mutex::new(String::new());
 
 fn game_dir() -> String {
     let mut dir = crate::orig_dir();
@@ -73,11 +75,20 @@ fn join_filter(raw: &str) -> String {
     raw.trim().to_string()
 }
 
-fn parse_request(body: &str) -> Option<(String, String, String, String)> {
+struct ClientRequest {
+    action: String,
+    host: String,
+    port: String,
+    pass: String,
+    room: String,
+}
+
+fn parse_request(body: &str) -> Option<ClientRequest> {
     let mut action = String::new();
     let mut host = String::new();
     let mut port = String::new();
     let mut pass = String::new();
+    let mut room = String::new();
     for line in body.split(|c| c == '\n' || c == '\r') {
         let line = line.trim();
         if let Some(v) = line.strip_prefix("ACTION=") {
@@ -88,13 +99,33 @@ fn parse_request(body: &str) -> Option<(String, String, String, String)> {
             port = v.trim().to_string();
         } else if let Some(v) = line.strip_prefix("PASSWORD=") {
             pass = v.trim().to_string();
+        } else if let Some(v) = line.strip_prefix("ROOM=") {
+            room = v.trim().to_string();
         }
     }
     if action.is_empty() {
         None
     } else {
-        Some((action, host, port, pass))
+        Some(ClientRequest { action, host, port, pass, room })
     }
+}
+
+pub fn sessions_snapshot() -> Vec<String> {
+    SESSIONS.lock().map(|g| g.iter().map(|e| e.0.clone()).collect()).unwrap_or_default()
+}
+
+fn choose_room(list: &[(String, [usize; 2])], filter: &str) -> Option<(String, [usize; 2])> {
+    if list.is_empty() {
+        return None;
+    }
+    let f = filter.trim().to_lowercase();
+    if f.is_empty() {
+        return Some(list[0].clone());
+    }
+    if let Some(e) = list.iter().find(|e| e.0.trim().to_lowercase() == f) {
+        return Some(e.clone());
+    }
+    list.iter().find(|e| e.0.to_lowercase().contains(&f)).cloned()
 }
 
 unsafe fn call1(f: usize, a: usize) -> usize {
@@ -673,8 +704,9 @@ pub fn request_auto_join(scen: &str) {
 
 fn start_auto_join(scen: &str) {
     let pass = crate::syncnet::password_of_last_request();
+    let pref = SELECTED_ROOM.lock().map(|g| g.clone()).unwrap_or_default();
     if let Ok(mut h) = HOST_FILTER.lock() {
-        *h = String::new();
+        *h = pref;
     }
     if let Ok(mut s) = HOST_SCEN.lock() {
         *s = SCENARIO.to_string();
@@ -743,8 +775,9 @@ unsafe fn handle_auto_join(stage: u32) {
     }
     if mode == MODE_JOIN && stage == 3 && JOIN_SENT.load(Ordering::Relaxed) == 0 {
         let pass = crate::syncnet::password_of_last_request();
+        let pref = SELECTED_ROOM.lock().map(|g| g.clone()).unwrap_or_default();
         if let Ok(mut h) = HOST_FILTER.lock() {
-            *h = String::new();
+            *h = pref;
         }
         if let Ok(mut p) = PASSWORD.lock() {
             *p = pass.clone();
@@ -754,6 +787,77 @@ unsafe fn handle_auto_join(stage: u32) {
         return;
     }
     log(&format!("auto-join: ignored scen=[{}] (busy mode={} stage={})", scen, mode, stage));
+}
+
+fn clear_sessions() {
+    if let Ok(mut l) = SESSIONS.lock() {
+        l.clear();
+    }
+}
+
+unsafe fn begin_scan(pass: &str) {
+    clear_sessions();
+    if let Ok(mut h) = HOST_FILTER.lock() {
+        *h = String::new();
+    }
+    if let Ok(mut p) = PASSWORD.lock() {
+        *p = pass.to_string();
+    }
+    JOIN_SENT.store(0, Ordering::Relaxed);
+    LIST_REQUESTED.store(0, Ordering::Relaxed);
+    START_SENT.store(0, Ordering::Relaxed);
+    TICKS.store(0, Ordering::Relaxed);
+    MODE.store(MODE_SCAN, Ordering::Relaxed);
+    STAGE.store(1, Ordering::Relaxed);
+    log("scan: requested ListGames");
+}
+
+unsafe fn begin_join(host: &str, pass: &str, room: &str) {
+    clear_sessions();
+    let filter = if room.trim().is_empty() { join_filter(host) } else { room.trim().to_string() };
+    if let Ok(mut h) = HOST_FILTER.lock() {
+        *h = filter.clone();
+    }
+    if let Ok(mut r) = SELECTED_ROOM.lock() {
+        *r = room.trim().to_string();
+    }
+    if let Ok(mut s) = HOST_SCEN.lock() {
+        if host.to_ascii_lowercase().starts_with("coop_") {
+            *s = host.to_ascii_lowercase();
+        } else {
+            *s = SCENARIO.to_string();
+        }
+    }
+    if let Ok(mut p) = PASSWORD.lock() {
+        *p = pass.to_string();
+    }
+    JOIN_SENT.store(0, Ordering::Relaxed);
+    LIST_REQUESTED.store(0, Ordering::Relaxed);
+    TICKS.store(0, Ordering::Relaxed);
+    MODE.store(MODE_JOIN, Ordering::Relaxed);
+    STAGE.store(1, Ordering::Relaxed);
+    log(&format!("join: requested host=[{}] room=[{}] filter=[{}]", host, room, filter));
+}
+
+unsafe fn begin_host(host: &str, pass: &str) {
+    if let Ok(mut h) = HOST_FILTER.lock() {
+        *h = host.to_string();
+    }
+    if let Ok(mut s) = HOST_SCEN.lock() {
+        if host.to_ascii_lowercase().starts_with("coop_") {
+            *s = host.to_ascii_lowercase();
+        } else {
+            *s = SCENARIO.to_string();
+        }
+    }
+    if let Ok(mut p) = PASSWORD.lock() {
+        *p = pass.to_string();
+    }
+    START_SENT.store(0, Ordering::Relaxed);
+    READY_DONE.store(0, Ordering::Relaxed);
+    TICKS.store(0, Ordering::Relaxed);
+    MODE.store(MODE_HOST, Ordering::Relaxed);
+    STAGE.store(1, Ordering::Relaxed);
 }
 
 unsafe fn tick() {
@@ -770,69 +874,130 @@ unsafe fn tick() {
             Err(_) => return,
         };
         let _ = std::fs::remove_file(&req);
-        let (action, host, port, pass) = match parse_request(&body) {
+        let rq = match parse_request(&body) {
             Some(v) => v,
             None => return,
         };
+        let action = rq.action;
         if action.eq_ignore_ascii_case("ui") {
-            crate::ui::request_open(&host);
+            crate::ui::request_open(&rq.host);
+            return;
+        }
+        if action.eq_ignore_ascii_case("ui_click") {
+            crate::ui::simulate_click(&rq.host);
             return;
         }
         if action.eq_ignore_ascii_case("campaign_native") {
-            let mut it = host.splitn(2, ':');
+            let mut it = rq.host.splitn(2, ':');
             let camp = it.next().unwrap_or("").trim().to_string();
             let mission = it.next().and_then(|s| s.trim().parse::<usize>().ok()).unwrap_or(0);
             if let Ok(mut g) = PENDING_NATIVE.lock() {
                 *g = Some((camp, mission));
             }
-            log(&format!("request campaign_native campaign=[{}] mission={}", host, mission));
+            log(&format!("request campaign_native campaign=[{}] mission={}", rq.host, mission));
             return;
         }
-        let mode = if action.eq_ignore_ascii_case("join") {
-            MODE_JOIN
-        } else if action.eq_ignore_ascii_case("start") {
-            MODE_START
-        } else if action.eq_ignore_ascii_case("campaign_test") || action.eq_ignore_ascii_case("campaigntest") {
-            MODE_CAMPAIGN_TEST
-        } else {
-            MODE_HOST
-        };
-        if let Ok(mut h) = HOST_FILTER.lock() {
-            *h = if mode == MODE_JOIN { join_filter(&host) } else { host.clone() };
+        if action.eq_ignore_ascii_case("scan") {
+            begin_scan(&rq.pass);
+            return;
         }
-        if let Ok(mut s) = HOST_SCEN.lock() {
-            if host.to_ascii_lowercase().starts_with("coop_") {
-                *s = host.to_ascii_lowercase();
-            } else {
-                *s = SCENARIO.to_string();
+        if action.eq_ignore_ascii_case("scan_stop") {
+            return;
+        }
+        if action.eq_ignore_ascii_case("join") {
+            begin_join(&rq.host, &rq.pass, &rq.room);
+            return;
+        }
+        if action.eq_ignore_ascii_case("start") || action.eq_ignore_ascii_case("campaign_test") || action.eq_ignore_ascii_case("campaigntest") {
+            let mode = if action.eq_ignore_ascii_case("start") { MODE_START } else { MODE_CAMPAIGN_TEST };
+            if let Ok(mut h) = HOST_FILTER.lock() {
+                *h = rq.host.clone();
             }
+            if let Ok(mut s) = HOST_SCEN.lock() {
+                if rq.host.to_ascii_lowercase().starts_with("coop_") {
+                    *s = rq.host.to_ascii_lowercase();
+                } else {
+                    *s = SCENARIO.to_string();
+                }
+            }
+            if let Ok(mut p) = PASSWORD.lock() {
+                *p = rq.pass.clone();
+            }
+            TICKS.store(0, Ordering::Relaxed);
+            MODE.store(mode, Ordering::Relaxed);
+            STAGE.store(1, Ordering::Relaxed);
+            log(&format!("request action={} host=[{}] port=[{}] password=[{}]", action, rq.host, rq.port, rq.pass));
+            return;
         }
-        if let Ok(mut p) = PASSWORD.lock() {
-            *p = pass.clone();
-        }
-        MODE.store(mode, Ordering::Relaxed);
-        TICKS.store(0, Ordering::Relaxed);
-        STAGE.store(1, Ordering::Relaxed);
-        log(&format!(
-            "request action={} host=[{}] port=[{}] password=[{}]",
-            action, host, port, pass
-        ));
-        return;
-    }
-    if stage >= 8 {
+        begin_host(&rq.host, &rq.pass);
+        log(&format!("request action={} host=[{}] port=[{}] password=[{}]", action, rq.host, rq.port, rq.pass));
         return;
     }
     if stage >= 1 {
         let req = format!("{}\\KronusCoop\\coop_request.txt", game_dir());
         if let Ok(body) = std::fs::read_to_string(&req) {
             let _ = std::fs::remove_file(&req);
-            if let Some((action, _, _, _)) = parse_request(&body) {
+            if let Some(rq) = parse_request(&body) {
+                let action = rq.action.clone();
                 log(&format!("request action={} (while running)", action));
-                if action.eq_ignore_ascii_case("start") || action.eq_ignore_ascii_case("startgame") {
+                if action.eq_ignore_ascii_case("ui") {
+                    crate::ui::request_open(&rq.host);
+                } else if action.eq_ignore_ascii_case("ui_click") {
+                    crate::ui::simulate_click(&rq.host);
+                } else if action.eq_ignore_ascii_case("start") || action.eq_ignore_ascii_case("startgame") {
                     PENDING_START.store(1, Ordering::Relaxed);
+                } else if action.eq_ignore_ascii_case("scan") {
+                    if MODE.load(Ordering::Relaxed) == MODE_SCAN {
+                        clear_sessions();
+                        LIST_REQUESTED.store(0, Ordering::Relaxed);
+                        TICKS.store(0, Ordering::Relaxed);
+                        log("scan: refresh ListGames");
+                    } else {
+                        if stage >= 8 {
+                            reset_join_state();
+                        }
+                        begin_scan(&rq.pass);
+                    }
+                } else if action.eq_ignore_ascii_case("scan_stop") {
+                    if MODE.load(Ordering::Relaxed) == MODE_SCAN {
+                        reset_join_state();
+                        log("scan: stopped");
+                    }
+                } else if action.eq_ignore_ascii_case("join") {
+                    let m = MODE.load(Ordering::Relaxed);
+                    let st = STAGE.load(Ordering::Relaxed);
+                    if m == MODE_JOIN && st == 3 && JOIN_SENT.load(Ordering::Relaxed) == 0 {
+                        let filter = if rq.room.trim().is_empty() { join_filter(&rq.host) } else { rq.room.trim().to_string() };
+                        if let Ok(mut h) = HOST_FILTER.lock() {
+                            *h = filter;
+                        }
+                        if let Ok(mut r) = SELECTED_ROOM.lock() {
+                            *r = rq.room.trim().to_string();
+                        }
+                        if let Ok(mut p) = PASSWORD.lock() {
+                            *p = rq.pass.clone();
+                        }
+                        clear_sessions();
+                        LIST_REQUESTED.store(0, Ordering::Relaxed);
+                        TICKS.store(0, Ordering::Relaxed);
+                        log("join: manual retry, ListGames will be resent");
+                    } else {
+                        if stage >= 8 {
+                            reset_join_state();
+                        }
+                        begin_join(&rq.host, &rq.pass, &rq.room);
+                    }
+                } else if action.eq_ignore_ascii_case("host") {
+                    if MODE.load(Ordering::Relaxed) != MODE_NONE || STAGE.load(Ordering::Relaxed) != 0 {
+                        reset_join_state();
+                    }
+                    begin_host(&rq.host, &rq.pass);
                 }
             }
         }
+    }
+    if stage >= 8 {
+        return;
     }
     let w40k = GetModuleHandleA(std::ptr::null()) as usize;
     if w40k == 0 {
@@ -1006,7 +1171,7 @@ unsafe fn tick() {
                 let sent = crate::syncnet::broadcast_battle_start(&scen_key);
                 log(&format!("linear setup: battle start event sent={}", sent));
             }
-        } else if humans >= 2 && t >= 60 && START_SENT.load(Ordering::Relaxed) == 0 {
+        } else if humans >= 2 && t >= 60 && START_SENT.load(Ordering::Relaxed) == 0 && (scen_key != SCENARIO || crate::metamap::attack_pending()) {
             START_SENT.store(1, Ordering::Relaxed);
             let (player_race, def_race) = campaign_room_races(&scen_key);
             let gs3 = call1(w40k + 0xbd6c70, app);
@@ -1155,7 +1320,7 @@ unsafe fn tick() {
         }
         return;
     }
-    if mode == MODE_JOIN && stage == 3 {
+    if (mode == MODE_JOIN || mode == MODE_SCAN) && stage == 3 {
         if OBSERVER.load(Ordering::Relaxed) == 0 {
             let vt = OBS_VTABLE.get_or_init(|| [0, obs_cb as usize]);
             let obs = Box::leak(Box::new([vt.as_ptr() as usize, 0usize]));
@@ -1164,52 +1329,66 @@ unsafe fn tick() {
             call2(w40k + 0xd0ed50, lobby, p);
             log(&format!("join: observer registered {:x}", p));
         }
-        if LIST_REQUESTED.load(Ordering::Relaxed) == 0 {
+        if let Ok(v) = std::env::var("KRONUS_TEST_ROOMS") {
+            let mut l = SESSIONS.lock().unwrap();
+            l.clear();
+            for n in v.split(';') {
+                let n = n.trim();
+                if !n.is_empty() {
+                    l.push((n.to_string(), [0, 0]));
+                }
+            }
+        }
+        let t = TICKS.fetch_add(1, Ordering::Relaxed) + 1;
+        let retry_list = JOIN_SENT.load(Ordering::Relaxed) == 0 && t > 1 && t % 400 == 0;
+        if LIST_REQUESTED.load(Ordering::Relaxed) == 0 || retry_list {
             LIST_REQUESTED.store(1, Ordering::Relaxed);
             let mut ev = [0usize; 8];
             let ctor: extern "system" fn(usize, u32, usize) = std::mem::transmute(w40k + 0xd28e00);
             ctor(ev.as_mut_ptr() as usize, 5, 0);
             send_input(lobby, &mut ev);
-            log("join: sent ListGames");
+            log(if mode == MODE_SCAN {
+                if retry_list { "scan: retry ListGames" } else { "scan: sent ListGames" }
+            } else if retry_list {
+                "join: retry ListGames"
+            } else {
+                "join: sent ListGames"
+            });
         }
-        let t = TICKS.fetch_add(1, Ordering::Relaxed) + 1;
         if t % 400 == 0 {
             let list = SESSIONS.lock().unwrap();
-            log(&format!("join: t={} sessions={}", t, list.len()));
+            log(&format!("{}: t={} sessions={}", if mode == MODE_SCAN { "scan" } else { "join" }, t, list.len()));
         }
-        if JOIN_SENT.load(Ordering::Relaxed) == 0 {
-            let filter = HOST_FILTER.lock().unwrap().clone();
+        if mode == MODE_JOIN && JOIN_SENT.load(Ordering::Relaxed) == 0 {
+            let filter = HOST_FILTER.lock().map(|g| g.clone()).unwrap_or_default();
             let chosen = {
                 let list = SESSIONS.lock().unwrap();
-                if list.is_empty() {
-                    None
-                } else if filter.is_empty() {
-                    Some(list[0].clone())
-                } else {
-                    list.iter()
-                        .find(|e| e.0.to_lowercase().contains(&filter.to_lowercase()))
-                        .cloned()
-                }
+                choose_room(&list, &filter)
             };
             if let Some((name, pair)) = chosen {
                 JOIN_SENT.store(1, Ordering::Relaxed);
-                let pass = PASSWORD.lock().unwrap().clone();
-                let pass_w: Vec<u16> = pass.encode_utf16().chain(std::iter::once(0)).collect();
-                let pass_ptr = pass_w.as_ptr() as usize;
-                let mut ev = [0usize; 8];
-                let ctor: extern "system" fn(usize, u32, usize) = std::mem::transmute(w40k + 0xd28e00);
-                ctor(ev.as_mut_ptr() as usize, 8, 0);
-                ev[0] = w40k + 0x132dff8;
-                let mut sess_pair: [usize; 2] = pair;
-                call2(w40k + 0xd0fde0, ev.as_mut_ptr() as usize + 0x10, sess_pair.as_mut_ptr() as usize);
-                ev[4] = pass_ptr;
-                ev[5] = 0;
-                send_input(lobby, &mut ev);
-                log(&format!(
-                    "join: sent JoinGame to [{}] pair={:x}:{:x} password_len={}",
-                    name, pair[0], pair[1], pass.len()
-                ));
-                STAGE.store(8, Ordering::Relaxed);
+                if pair[0] == 0 && pair[1] == 0 {
+                    log(&format!("join: test room selected [{}]", name));
+                    STAGE.store(8, Ordering::Relaxed);
+                } else {
+                    let pass = PASSWORD.lock().map(|g| g.clone()).unwrap_or_default();
+                    let pass_w: Vec<u16> = pass.encode_utf16().chain(std::iter::once(0)).collect();
+                    let pass_ptr = pass_w.as_ptr() as usize;
+                    let mut ev = [0usize; 8];
+                    let ctor: extern "system" fn(usize, u32, usize) = std::mem::transmute(w40k + 0xd28e00);
+                    ctor(ev.as_mut_ptr() as usize, 8, 0);
+                    ev[0] = w40k + 0x132dff8;
+                    let mut sess_pair: [usize; 2] = pair;
+                    call2(w40k + 0xd0fde0, ev.as_mut_ptr() as usize + 0x10, sess_pair.as_mut_ptr() as usize);
+                    ev[4] = pass_ptr;
+                    ev[5] = 0;
+                    send_input(lobby, &mut ev);
+                    log(&format!(
+                        "join: sent JoinGame to [{}] pair={:x}:{:x} password_len={}",
+                        name, pair[0], pair[1], pass.len()
+                    ));
+                    STAGE.store(8, Ordering::Relaxed);
+                }
             }
         }
         return;
@@ -1229,6 +1408,22 @@ mod tests {
         assert_eq!(room_layout(2, false), (0, 0));
         assert_eq!(room_layout(8, true), (6, 0));
         assert_eq!(room_layout(2, true), (0, 0));
+    }
+
+    #[test]
+    fn parse_request_reads_room_and_choose_room_prefers_exact() {
+        let r = parse_request("ACTION=join\r\nHOST=1.2.3.4\r\nPORT=25565\r\nPASSWORD=pw\r\nROOM=Dakkaboy\r\n").unwrap();
+        assert_eq!(r.action, "join");
+        assert_eq!(r.host, "1.2.3.4");
+        assert_eq!(r.port, "25565");
+        assert_eq!(r.pass, "pw");
+        assert_eq!(r.room, "Dakkaboy");
+        let list = vec![("Other".to_string(), [1usize, 2usize]), ("Dakkaboy".to_string(), [3usize, 4usize])];
+        assert_eq!(choose_room(&list, "Dakkaboy").unwrap().0, "Dakkaboy");
+        assert_eq!(choose_room(&list, "dakka").unwrap().0, "Dakkaboy");
+        assert_eq!(choose_room(&list, "").unwrap().0, "Other");
+        assert!(choose_room(&list, "missing").is_none());
+        assert!(choose_room(&[], "x").is_none());
     }
 
     #[test]

@@ -2,7 +2,7 @@
 
 use std::ffi::c_void;
 use std::ptr;
-use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicUsize, Ordering};
 use std::sync::Mutex;
 
 type HModule = *mut c_void;
@@ -52,11 +52,21 @@ const BIT_OPEN: u32 = 1;
 const BIT_BACK: u32 = 2;
 const BIT_HOST: u32 = 4;
 const BIT_JOIN: u32 = 8;
+const BIT_ROOMS_REFRESH: u32 = 16;
+const BIT_ROOMS_BACK: u32 = 32;
+const BIT_ROOM_PICK: u32 = 64;
 
 const L_MAIN: i32 = 1;
 const L_HOST: i32 = 2;
 const L_JOIN: i32 = 3;
 const L_BACK: i32 = 4;
+const L_ROOMS_REFRESH: i32 = 5;
+const L_ROOMS_BACK: i32 = 6;
+const L_ROOM_BASE: i32 = 100;
+const ROOM_ROWS: usize = 8;
+const RVA_BUTTON_SET_TEXT: usize = 0x4f20;
+const RVA_LABEL_SET_TEXT: usize = 0x5321;
+const RVA_LOCSTRING_CTOR: usize = 0x13ad0;
 
 #[derive(Clone, Copy)]
 struct Api {
@@ -71,6 +81,8 @@ struct Api {
     find_widget: extern "C" fn(*mut c_void, *const u8) -> *mut c_void,
     add_listener: extern "C" fn(*mut c_void, *mut c_void),
     get_text: extern "C" fn(*mut c_void) -> *const u16,
+    button_set_text: extern "C" fn(*mut c_void, *const c_void),
+    label_set_text: extern "C" fn(*mut c_void, *const c_void),
 }
 
 struct State {
@@ -86,10 +98,24 @@ struct State {
     l_host: *mut Listener,
     l_join: *mut Listener,
     l_back: *mut Listener,
+    l_rooms_refresh: *mut Listener,
+    l_rooms_back: *mut Listener,
+    l_rooms: [*mut Listener; ROOM_ROWS],
+    rooms_screen: *mut c_void,
+    w_rooms_refresh: *mut c_void,
+    w_rooms_back: *mut c_void,
+    w_rooms_status: *mut c_void,
+    w_room: [*mut c_void; ROOM_ROWS],
+    room_names: Vec<String>,
+    rooms_sig: String,
     main_wired: bool,
     coop_wired: bool,
+    rooms_wired: bool,
     req_path: Vec<u8>,
 }
+
+static PENDING_ROOM: AtomicI32 = AtomicI32::new(-1);
+static CAMPAIGN_ACTIVE: AtomicBool = AtomicBool::new(false);
 
 static INIT_STATE: AtomicU32 = AtomicU32::new(0);
 static PENDING: AtomicU32 = AtomicU32::new(0);
@@ -127,10 +153,15 @@ extern "C" fn listener_on_event(l: *mut Listener, evt: *const u8) {
             L_BACK => BIT_BACK,
             L_HOST => BIT_HOST,
             L_JOIN => BIT_JOIN,
+            L_ROOMS_REFRESH => BIT_ROOMS_REFRESH,
+            L_ROOMS_BACK => BIT_ROOMS_BACK,
             _ => 0,
         };
         if bit != 0 {
             PENDING.fetch_or(bit, Ordering::SeqCst);
+        } else if id >= L_ROOM_BASE && id < L_ROOM_BASE + ROOM_ROWS as i32 {
+            PENDING_ROOM.store(id - L_ROOM_BASE, Ordering::SeqCst);
+            PENDING.fetch_or(BIT_ROOM_PICK, Ordering::SeqCst);
         }
     }
 }
@@ -184,6 +215,8 @@ unsafe fn resolve() -> bool {
         find_widget: std::mem::transmute::<usize, extern "C" fn(*mut c_void, *const u8) -> *mut c_void>(ui + RVA_FIND_WIDGET),
         add_listener: std::mem::transmute::<usize, extern "C" fn(*mut c_void, *mut c_void)>(ui + RVA_WIDGET_ADD_LISTENER),
         get_text: std::mem::transmute::<usize, extern "C" fn(*mut c_void) -> *const u16>(ui + RVA_EDITTEXT_GET_TEXT),
+        button_set_text: std::mem::transmute::<usize, extern "C" fn(*mut c_void, *const c_void)>(ui + RVA_BUTTON_SET_TEXT),
+        label_set_text: std::mem::transmute::<usize, extern "C" fn(*mut c_void, *const c_void)>(ui + RVA_LABEL_SET_TEXT),
     };
     let mut req_path = game_dir();
     req_path.extend_from_slice(b"KronusCoop\\coop_request.txt");
@@ -204,8 +237,22 @@ unsafe fn resolve() -> bool {
         l_host: mk(L_HOST),
         l_join: mk(L_JOIN),
         l_back: mk(L_BACK),
+        l_rooms_refresh: mk(L_ROOMS_REFRESH),
+        l_rooms_back: mk(L_ROOMS_BACK),
+        l_rooms: [
+            mk(L_ROOM_BASE), mk(L_ROOM_BASE + 1), mk(L_ROOM_BASE + 2), mk(L_ROOM_BASE + 3),
+            mk(L_ROOM_BASE + 4), mk(L_ROOM_BASE + 5), mk(L_ROOM_BASE + 6), mk(L_ROOM_BASE + 7),
+        ],
+        rooms_screen: ptr::null_mut(),
+        w_rooms_refresh: ptr::null_mut(),
+        w_rooms_back: ptr::null_mut(),
+        w_rooms_status: ptr::null_mut(),
+        w_room: [ptr::null_mut(); ROOM_ROWS],
+        room_names: Vec::new(),
+        rooms_sig: String::new(),
         main_wired: false,
         coop_wired: false,
+        rooms_wired: false,
         req_path,
     });
     STATE = Box::into_raw(st);
@@ -318,7 +365,164 @@ unsafe fn edit_text(st: &State, widget: *mut c_void) -> String {
     String::from_utf16_lossy(std::slice::from_raw_parts(p, len))
 }
 
-unsafe fn submit(st: &State, action: &str) {
+pub fn campaign_view_active() -> bool {
+    CAMPAIGN_ACTIVE.load(Ordering::Relaxed)
+}
+
+unsafe fn update_campaign_active(st: &State, mgr: *mut c_void) {
+    let names: [&[u8]; 10] = [
+        b"MetaMapMapView\0",
+        b"MetaMapCommanderScreen\0",
+        b"MetaMapReinforcement_DC\0",
+        b"MetaMapReinforcement_SS\0",
+        b"MetaMapWarGearSelection\0",
+        b"MetaMapPromotionScreen\0",
+        b"MetaMapLoad\0",
+        b"MetaMapSaveGame\0",
+        b"CampaignMenu\0",
+        b"WXPCampaignMenu\0",
+    ];
+    let mut active = std::env::var("KRONUS_CURSOR_FORCE").map(|v| v.trim() == "1").unwrap_or(false);
+    if !active {
+        for nm in names.iter() {
+            let scr = (st.api.find_screen)(mgr, nm.as_ptr());
+            if !scr.is_null() && (st.api.is_active)(mgr, scr) != 0 {
+                active = true;
+                break;
+            }
+        }
+    }
+    let prev = CAMPAIGN_ACTIVE.swap(active, Ordering::Relaxed);
+    if prev != active {
+        log_line(if active { "campaign view active" } else { "campaign view inactive" });
+    }
+}
+
+unsafe fn set_widget_text(st: &State, widget: *mut c_void, text: &str, button: bool) {
+    if widget.is_null() {
+        return;
+    }
+    let loc = GetModuleHandleA(b"Localizer.dll\0".as_ptr());
+    if loc.is_null() {
+        return;
+    }
+    let ctor: extern "C" fn(*mut u8, *const u16) = std::mem::transmute(loc as usize + RVA_LOCSTRING_CTOR);
+    let wide: Vec<u16> = text.encode_utf16().chain(std::iter::once(0)).collect();
+    let mut locbuf = [0u8; 16];
+    ctor(locbuf.as_mut_ptr(), wide.as_ptr());
+    let proxy: [*mut c_void; 3] = [ptr::null_mut(), ptr::null_mut(), widget];
+    if button {
+        (st.api.button_set_text)(proxy.as_ptr() as *mut c_void, locbuf.as_ptr() as *const c_void);
+    } else {
+        (st.api.label_set_text)(proxy.as_ptr() as *mut c_void, locbuf.as_ptr() as *const c_void);
+    }
+}
+
+unsafe fn wire_rooms(st: &mut State) {
+    if st.rooms_wired || st.rooms_screen.is_null() {
+        return;
+    }
+    let root = (st.api.get_root)(st.rooms_screen);
+    if root.is_null() {
+        return;
+    }
+    for i in 0..ROOM_ROWS {
+        if st.w_room[i].is_null() {
+            let nm = format!("btnRoom{}\0", i + 1);
+            st.w_room[i] = (st.api.find_widget)(root, nm.as_ptr());
+        }
+    }
+    if st.w_rooms_refresh.is_null() {
+        st.w_rooms_refresh = (st.api.find_widget)(root, b"btnRoomsRefresh\0".as_ptr());
+    }
+    if st.w_rooms_back.is_null() {
+        st.w_rooms_back = (st.api.find_widget)(root, b"btnRoomsBack\0".as_ptr());
+    }
+    if st.w_rooms_status.is_null() {
+        st.w_rooms_status = (st.api.find_widget)(root, b"txtRoomsStatus\0".as_ptr());
+    }
+    let mut ok = !st.w_rooms_refresh.is_null() && !st.w_rooms_back.is_null();
+    for i in 0..ROOM_ROWS {
+        if st.w_room[i].is_null() {
+            ok = false;
+        }
+    }
+    if ok {
+        for i in 0..ROOM_ROWS {
+            (st.api.add_listener)(st.w_room[i], st.l_rooms[i] as *mut c_void);
+        }
+        (st.api.add_listener)(st.w_rooms_refresh, st.l_rooms_refresh as *mut c_void);
+        (st.api.add_listener)(st.w_rooms_back, st.l_rooms_back as *mut c_void);
+        st.rooms_wired = true;
+        log_line("rooms widgets wired");
+    }
+}
+
+unsafe fn open_rooms(st: &mut State, mgr: *mut c_void) {
+    if st.rooms_screen.is_null() {
+        st.rooms_screen = (st.api.load_screen)(mgr, b"CoopRooms\0".as_ptr());
+        log_line(&format!("loaded CoopRooms {:p}", st.rooms_screen));
+        if st.rooms_screen.is_null() {
+            return;
+        }
+    }
+    if !st.coop_screen.is_null() && (st.api.is_active)(mgr, st.coop_screen) != 0 {
+        (st.api.deactivate)(mgr, st.coop_screen);
+        (st.api.flush)(mgr);
+    }
+    if (st.api.is_active)(mgr, st.rooms_screen) == 0 {
+        (st.api.activate)(mgr, st.rooms_screen, 0);
+        (st.api.flush)(mgr);
+        log_line("rooms screen activated");
+    }
+    st.rooms_sig = "\u{1}".to_string();
+    wire_rooms(st);
+}
+
+unsafe fn close_rooms(st: &mut State, mgr: *mut c_void, restore_coop: bool) {
+    if !st.rooms_screen.is_null() && (st.api.is_active)(mgr, st.rooms_screen) != 0 {
+        (st.api.deactivate)(mgr, st.rooms_screen);
+        (st.api.flush)(mgr);
+        log_line("rooms screen deactivated");
+    }
+    if restore_coop && !st.coop_screen.is_null() && (st.api.is_active)(mgr, st.coop_screen) == 0 {
+        (st.api.activate)(mgr, st.coop_screen, 0);
+        (st.api.flush)(mgr);
+        log_line("coop screen reactivated");
+    }
+}
+
+unsafe fn update_rooms_ui(st: &mut State, mgr: *mut c_void) {
+    if st.rooms_screen.is_null() || (st.api.is_active)(mgr, st.rooms_screen) == 0 {
+        return;
+    }
+    if !st.rooms_wired {
+        wire_rooms(st);
+        if !st.rooms_wired {
+            return;
+        }
+    }
+    let rooms = crate::net::sessions_snapshot();
+    let sig = rooms.join("\u{1f}");
+    if sig == st.rooms_sig {
+        return;
+    }
+    st.rooms_sig = sig;
+    st.room_names = rooms.clone();
+    for i in 0..ROOM_ROWS {
+        let txt = rooms.get(i).cloned().unwrap_or_default();
+        set_widget_text(st, st.w_room[i], &txt, true);
+    }
+    let status = if rooms.is_empty() {
+        "Поиск комнат...".to_string()
+    } else {
+        format!("Найдено комнат: {}. Выберите комнату.", rooms.len())
+    };
+    set_widget_text(st, st.w_rooms_status, &status, false);
+    log_line(&format!("rooms list updated n={} names=[{}]", rooms.len(), rooms.join(", ")));
+}
+
+unsafe fn submit_action(st: &State, action: &str, room: Option<&str>) {
     let host = edit_text(st, st.w_edit_host).trim().to_string();
     let port: String = edit_text(st, st.w_edit_port)
         .chars()
@@ -326,13 +530,16 @@ unsafe fn submit(st: &State, action: &str) {
         .collect();
     let pass = edit_text(st, st.w_edit_pass);
     log_line(&format!(
-        "ACTION {} host=[{}] port=[{}] password=[{}]",
-        action, host, port, pass
+        "ACTION {} host=[{}] port=[{}] password=[{}] room=[{}]",
+        action, host, port, pass, room.unwrap_or("")
     ));
-    let body = format!(
+    let mut body = format!(
         "ACTION={}\r\nHOST={}\r\nPORT={}\r\nPASSWORD={}\r\n",
         action, host, port, pass
     );
+    if let Some(r) = room {
+        body.push_str(&format!("ROOM={}\r\n", r));
+    }
     let path = String::from_utf8_lossy(&st.req_path).into_owned();
     let _ = std::fs::write(&path, body.as_bytes());
 }
@@ -397,7 +604,33 @@ pub fn request_open(name: &str) {
     }
 }
 
-unsafe fn open_named(st: &State, mgr: *mut c_void, name: &str) {
+pub fn simulate_click(name: &str) {
+    let n = name.trim();
+    if n.eq_ignore_ascii_case("btnCoop") {
+        request_open("CoopMenu");
+        return;
+    }
+    if n.eq_ignore_ascii_case("btnCoopHost") {
+        PENDING.fetch_or(BIT_HOST, Ordering::SeqCst);
+    } else if n.eq_ignore_ascii_case("btnCoopJoin") {
+        PENDING.fetch_or(BIT_JOIN, Ordering::SeqCst);
+    } else if n.eq_ignore_ascii_case("btnCoopBack") {
+        PENDING.fetch_or(BIT_BACK, Ordering::SeqCst);
+    } else if n.eq_ignore_ascii_case("btnRoomsRefresh") {
+        PENDING.fetch_or(BIT_ROOMS_REFRESH, Ordering::SeqCst);
+    } else if n.eq_ignore_ascii_case("btnRoomsBack") {
+        PENDING.fetch_or(BIT_ROOMS_BACK, Ordering::SeqCst);
+    } else if n.len() == 8 && n.to_ascii_lowercase().starts_with("btnroom") {
+        if let Ok(i) = n[7..].parse::<i32>() {
+            if i >= 1 && i <= ROOM_ROWS as i32 {
+                PENDING_ROOM.store(i - 1, Ordering::SeqCst);
+                PENDING.fetch_or(BIT_ROOM_PICK, Ordering::SeqCst);
+            }
+        }
+    }
+}
+
+unsafe fn open_named(st: &mut State, mgr: *mut c_void, name: &str) {
     let cname = format!("{}\0", name);
     let scr = (st.api.load_screen)(mgr, cname.as_ptr() as *const u8);
     log_line(&format!("open_named {} -> {:p}", name, scr));
@@ -411,6 +644,13 @@ unsafe fn open_named(st: &State, mgr: *mut c_void, name: &str) {
     }
     let root = (st.api.get_root)(scr);
     log_line(&format!("open_named root {:p} active={}", root, active));
+    if name.eq_ignore_ascii_case("CoopMenu") {
+        st.coop_screen = scr;
+        wire_coop(st);
+    } else if name.eq_ignore_ascii_case("CoopRooms") {
+        st.rooms_screen = scr;
+        wire_rooms(st);
+    }
 }
 
 extern "C" fn hook_body(_sm: *mut c_void, _dt: f32) {
@@ -438,20 +678,41 @@ extern "C" fn hook_body(_sm: *mut c_void, _dt: f32) {
             close_coop(st, mgr);
         }
         if pend & BIT_HOST != 0 {
-            submit(st, "host");
+            submit_action(st, "host", None);
         }
         if pend & BIT_JOIN != 0 {
-            submit(st, "join");
+            submit_action(st, "scan", None);
+            open_rooms(st, mgr);
+        }
+        if pend & BIT_ROOMS_REFRESH != 0 {
+            submit_action(st, "scan", None);
+        }
+        if pend & BIT_ROOMS_BACK != 0 {
+            submit_action(st, "scan_stop", None);
+            close_rooms(st, mgr, true);
+        }
+        if pend & BIT_ROOM_PICK != 0 {
+            let idx = PENDING_ROOM.swap(-1, Ordering::SeqCst);
+            if idx >= 0 && (idx as usize) < st.room_names.len() {
+                let name = st.room_names[idx as usize].clone();
+                log_line(&format!("room picked [{}]", name));
+                submit_action(st, "join", Some(&name));
+                close_rooms(st, mgr, false);
+                close_coop(st, mgr);
+            }
         }
         let screen = PENDING_SCREEN.lock().ok().and_then(|mut g| g.take());
         if let Some(name) = screen {
             open_named(st, mgr, &name);
         }
+        update_rooms_ui(st, mgr);
+        update_campaign_active(st, mgr);
         crate::control::control_tick();
         crate::overlay::try_patch();
         let bits = crate::control::marker_bits();
         update_badges(st, mgr, bits);
         crate::syncnet::syncnet_tick();
+        crate::syncnet::cursor_host_tick();
         crate::net::net_tick();
         crate::metamap::metamap_main_tick();
     }

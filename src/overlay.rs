@@ -182,6 +182,16 @@ unsafe fn draw_markers(device: usize) {
         diamond(&mut verts, *sx, *sy, 20.0, *color | 0xFF000000);
         diamond(&mut verts, *sx, *sy, 8.0, 0xFFFFFFFF);
     }
+    submit_verts(device, vt, &verts);
+    if LOGGED.fetch_add(1, Ordering::Relaxed) < 10 {
+        log(&format!("draw markers n={} pos={:?} tgt={:?} fov={} aspect={} vp={}x{} first=({:.1},{:.1})", screen.len(), cam.pos, cam.tgt, cam.fov, aspect, vp.w, vp.h, screen[0].0, screen[0].1));
+    }
+}
+
+unsafe fn submit_verts(device: usize, vt: usize, verts: &Vec<Vtx>) {
+    if verts.is_empty() {
+        return;
+    }
     let states: [(u32, u32); 13] = [
         (7, 0),
         (14, 0),
@@ -231,9 +241,55 @@ unsafe fn draw_markers(device: usize) {
     for (state, old) in saved.iter() {
         set_rs(device, *state, *old);
     }
-    if LOGGED.fetch_add(1, Ordering::Relaxed) < 10 {
-        log(&format!("draw markers n={} pos={:?} tgt={:?} fov={} aspect={} vp={}x{} first=({:.1},{:.1})", screen.len(), cam.pos, cam.tgt, cam.fov, aspect, vp.w, vp.h, screen[0].0, screen[0].1));
+}
+
+fn cursor_arrow(out: &mut Vec<Vtx>, x: f32, y: f32, s: f32, color: u32, scale: f32) {
+    let pts: [(f32, f32); 7] = [
+        (0.0, 0.0),
+        (0.82, 0.70),
+        (0.48, 0.70),
+        (0.74, 1.16),
+        (0.50, 1.28),
+        (0.32, 0.78),
+        (0.0, 1.0),
+    ];
+    let v = |i: usize| -> Vtx {
+        Vtx { x: x + pts[i].0 * s * scale, y: y + pts[i].1 * s * scale, z: 0.0, rhw: 1.0, color }
+    };
+    let tris: [(usize, usize, usize); 5] = [(0, 1, 2), (0, 2, 3), (0, 3, 4), (0, 4, 5), (0, 5, 6)];
+    for (i0, i1, i2) in tris.iter() {
+        out.push(v(*i0));
+        out.push(v(*i1));
+        out.push(v(*i2));
     }
+}
+
+unsafe fn draw_remote_cursor(device: usize) {
+    if !crate::ui::campaign_view_active() {
+        return;
+    }
+    let (nx, ny) = match crate::syncnet::remote_cursor() {
+        Some(v) => v,
+        None => return,
+    };
+    let vt = *(device as *const usize);
+    let get_viewport: extern "system" fn(usize, *mut Vp) = std::mem::transmute(*((vt + DEVVT_GETVIEWPORT * 8) as *const usize));
+    let mut vp = Vp { x: 0, y: 0, w: 0, h: 0, minz: 0.0, maxz: 1.0 };
+    get_viewport(device, &mut vp);
+    if vp.w == 0 || vp.h == 0 {
+        return;
+    }
+    let x = vp.x as f32 + nx * vp.w as f32;
+    let y = vp.y as f32 + ny * vp.h as f32;
+    let s = (vp.h as f32 * 0.034).max(18.0);
+    let mut verts: Vec<Vtx> = Vec::new();
+    diamond(&mut verts, x, y, s * 0.95, 0xD0000000);
+    diamond(&mut verts, x, y, s * 0.62, 0xFFFF3CC8);
+    diamond(&mut verts, x, y, s * 0.24, 0xFFFFFFFF);
+    cursor_arrow(&mut verts, x, y, s, 0xC0000000, 1.25);
+    cursor_arrow(&mut verts, x, y, s, 0xFFFF3CC8, 1.0);
+    cursor_arrow(&mut verts, x, y, s * 0.55, 0xFFFFFFFF, 1.0);
+    submit_verts(device, vt, &verts);
 }
 
 #[repr(C)]
@@ -396,6 +452,7 @@ extern "C" fn endscene_hook(device: usize) -> i32 {
     unsafe {
         FRAMES.fetch_add(1, Ordering::Relaxed);
         draw_markers(device);
+        draw_remote_cursor(device);
         let orig = ORIG_ENDSCENE.load(Ordering::SeqCst);
         if orig == 0 {
             return 0;
